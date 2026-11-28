@@ -1,7 +1,7 @@
 """Routes for the v0.20 features (thin: the work is in each feature's own module).
 
 The Google set-up check, brain dump, snap a letter, email to to-do, the "Tomorrow" message, the freezer, storage
-boxes with QR labels, guests, something's broken, and the kids' routines (the tablet may tick those).
+boxes with QR labels, guests, something's broken, work hours, and the kids' routines (the tablet may tick those).
 """
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 from fastapi import Body, Depends, HTTPException, Request
 
-from . import (boxes, braindump, broken, freezer, googlesetup, guests, letters, mailtodo, routines, tomorrow)
+from . import (boxes, braindump, broken, freezer, googlesetup, guests, letters, mailtodo, routines, tomorrow,
+               workhours)
 
 log = logging.getLogger("lifeos.routes20")
 BODY = Body(...)
@@ -217,6 +218,19 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
             raise HTTPException(404, "Not found.")
         audio, mime = found
         return Response(audio, media_type=mime, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    # ---------- work hours (each grown-up's; busy for every "find a free time") ----------
+    @app.get("/api/work-hours")
+    def api_work_hours(person: str = Depends(person_dep)):
+        return {**workhours.overview(svc), "me": person}
+
+    @app.post("/api/work-hours")
+    def api_work_hours_save(body: dict = BODY, person: str = Depends(person_dep)):
+        who = str(body.get("person") or person)
+        region = body.get("region")
+        _call(lambda: workhours.save(svc, who, body.get("days") or {}, bool(body.get("bank_holidays_off", True)),
+                                     str(region) if region is not None else None))
+        return {**workhours.overview(svc), "me": person}
 
     # ---------- kids' routines (the tablet may tick) ----------
     @app.get("/api/routines")

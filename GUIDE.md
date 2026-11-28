@@ -110,6 +110,11 @@ of a bill with it.
 **To-do → Week** shows school holidays and INSET days when we're both working. Paste the school's term dates in
 once. For each gap: text someone, find a holiday club, ask for time off, or tap **It's sorted** once it is.
 
+**Settings → Work hours**: each of us puts in our usual hours (a split day, or a night shift that runs into the
+next morning). Life OS treats them as busy whenever it looks for a time: a tradesperson's visit, the school run,
+childcare gaps, date night, the admin hour and "is anyone in for the parcel". A day marked "Annual leave" or "Day
+off" in your calendar (all day) frees that day, and bank holidays are off unless you untick it.
+
 Also on **Week**: **the school run** (who's free for each drop-off and pick-up; tap **Claim it** and it goes in
 the family calendar) and **the life admin hour**: three paperwork jobs and a free hour. Tap **Book it**, or
 **Another time**.

@@ -1292,6 +1292,21 @@
         <div id="accounts"></div>
       </section>
 
+      <section class="block card stack" id="workhours" aria-labelledby="wh-title">
+        <h2 id="wh-title">Work hours</h2>
+        <p class="hint">Each grown-up's usual hours. Life OS counts them as busy whenever it looks for a free time: tradespeople, blocking time for a job, the admin hour, date night, the school run and childcare. A night shift like 20:00 to 08:00 runs into the next morning. An all-day "Annual leave" or "Day off" in your calendar frees that day.</p>
+        <div class="field"><label for="wh-person">Whose work hours</label><select id="wh-person"></select></div>
+        <form id="wh-form" class="stack" novalidate>
+          <p class="meta" id="wh-summary" role="status" aria-live="polite"></p>
+          <div id="wh-days" class="stack"></div>
+          <button type="button" class="btn btn-secondary btn-block" id="wh-copy">Same hours as Monday, Tuesday to Friday</button>
+          <div class="check-row"><input type="checkbox" id="wh-bank"><label for="wh-bank">Not working on bank holidays</label></div>
+          <div class="field"><label for="wh-region">Bank holidays for</label><select id="wh-region"></select></div>
+          <p class="meta" id="wh-next"></p>
+          <button type="submit" class="btn btn-primary btn-block">Save work hours</button>
+        </form>
+      </section>
+
       <section class="block card stack" id="bridge" aria-labelledby="gemini-title">
         <h2 id="gemini-title">Gemini and Google apps</h2>
         <p class="hint">Say "Hey Google, add ... to my to-dos" and Life OS picks it up. It checks every 5 minutes for new to-dos, emails sent from your Gmail drafts, and things ticked off in Gemini or Google Tasks.</p>

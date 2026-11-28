@@ -1,19 +1,24 @@
 """Finds free times in the household's calendars: for tradespeople to visit, or to block time for a job.
 
-Busy = any timed event in that person's calendar (plus the family calendar). All-day events only block a day when
-they look like being away (holiday, away, trip...). Slots are offered within the household's usual hours
+Busy = any timed event in that person's calendar (plus the family calendar), and their usual work hours
+(workhours.py). All-day events only block a day when they look like being away (holiday, away, trip...); "Annual
+leave" or "Day off" just takes that day's work hours away. Slots are offered within the household's usual hours
 (settings.yaml `availability`), at least `notice_days` ahead for trades, spread over different days.
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
+
+log = logging.getLogger("lifeos.scheduling")
 
 DEFAULT_HOURS = {"mon": "08:00-18:00", "tue": "08:00-18:00", "wed": "08:00-18:00", "thu": "08:00-18:00",
                  "fri": "08:00-18:00", "sat": "09:00-13:00", "sun": ""}
 DIY_HOURS = {"mon": "18:30-20:30", "tue": "18:30-20:30", "wed": "18:30-20:30", "thu": "18:30-20:30",
              "fri": "", "sat": "09:00-17:00", "sun": "10:00-16:00"}
-AWAY_WORDS = ("holiday", "away", "trip", "abroad", "annual leave", "off work")
+# All-day entries that mean "not at home". "Annual leave" or "Day off" only cancels that day's work hours.
+AWAY_WORDS = ("holiday", "away", "trip", "abroad")
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
@@ -34,14 +39,16 @@ def _hours(spec: str) -> tuple[time, time] | None:
 
 
 def busy_times(svc, days: int, people: list[str] | None = None) -> dict[str, list[tuple[datetime, datetime]]]:
-    """Busy intervals per person display name (and 'Family'), from the merged calendars."""
+    """Busy intervals per person display name (and 'Family'), from the merged calendars plus each adult's work
+    hours (workhours.py; not on their days off or, if chosen, bank holidays)."""
+    from . import workhours
     tz = _tz(svc.settings)
     out: dict[str, list[tuple[datetime, datetime]]] = {}
-    if not svc.google:
-        return out
-    for e in svc.google.events_all(days=days):
+    all_day: list[dict] = []
+    for e in (svc.google.events_all(days=days) if svc.google else []):
         start, end = e.get("start") or "", e.get("end") or ""
         if len(start) == 10:  # all-day
+            all_day.append(e)
             if not any(w in (e.get("summary") or "").lower() for w in AWAY_WORDS):
                 continue
             s = datetime.combine(date.fromisoformat(start), time(0), tz)
@@ -51,6 +58,13 @@ def busy_times(svc, days: int, people: list[str] | None = None) -> dict[str, lis
             s, f = _parse(start, tz), _parse(end or start, tz)
         for who in e.get("who") or ["Family"]:
             out.setdefault(who, []).append((s, f))
+    try:
+        work = workhours.busy(svc, datetime.now(tz).date(), days, tz, all_day)
+    except Exception as e:  # noqa: BLE001 - never let work hours stop the scheduler
+        log.warning("work hours skipped: %s", e)
+        work = {}
+    for who, blocks in work.items():
+        out.setdefault(who, []).extend(blocks)
     return out
 
 
@@ -111,7 +125,7 @@ def who_free(svc, start: datetime, end: datetime, prefer: str = "") -> dict:
     names = s.household.get("names") or {}
     adults = [names.get(p, p.title()) for p in s.household.get("adults") or []]
     days = max(1, (end.date() - datetime.now(tz).date()).days + 1)
-    busy = busy_times(svc, min(days, 90)) if svc.google else {}
+    busy = busy_times(svc, min(days, 90))
     free = [p for p in adults if not any(a < end and start < b for a, b in busy.get(p, []))]
     pick = prefer if prefer in free else (free[0] if free else "")
     return {"free": free, "busy": [p for p in adults if p not in free], "in": pick}

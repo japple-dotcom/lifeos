@@ -1,6 +1,6 @@
 /* Life OS phone app, v0.20 screens: brain dump and snap a letter (a dialog from Today and the Add dialog); the
    freezer, loft and garage boxes, guests, something's broken and the kids' routines on Home; the Google set-up check,
-   email to-dos and the evening "Tomorrow" message in Settings. Uses window.LifeOS; text goes in with textContent. */
+   email to-dos, the evening "Tomorrow" message and each grown-up's work hours in Settings. Uses window.LifeOS; text goes in with textContent. */
 (() => {
   "use strict";
   const { $, el, api, toast, busy, openDialog, shortDate } = window.LifeOS;
@@ -268,7 +268,76 @@
   }
 
   // ---------- Settings ----------
-  function settings() { loadTomorrow(); }
+  function settings() { loadTomorrow(); loadWorkHours(); }
+
+  // ---------- work hours (each grown-up's; busy whenever Life OS looks for a free time) ----------
+  const DAY_NAMES = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
+  let wh = null;
+  const whPerson = () => (wh ? wh.people.find((p) => p.id === $("#wh-person").value) : null);
+  async function loadWorkHours() {
+    const r = await quiet(api("/api/work-hours"));
+    if (r) showWorkHours(r, $("#wh-person").value || r.me);
+  }
+  function showWorkHours(r, chosen) {
+    wh = r;
+    $("#wh-person").replaceChildren(...r.people.map((p) => el("option", { value: p.id, text: p.name, selected: p.id === chosen || null })));
+    $("#wh-region").replaceChildren(...r.regions.map((g) => el("option", { value: g.id, text: g.name, selected: g.id === r.region || null })));
+    const h = r.next_holiday;
+    $("#wh-next").textContent = h ? `Next bank holiday: ${new Date(h.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} (${h.name}).` : "";
+    drawWorkHours();
+  }
+  function drawWorkHours(focusId) {
+    const p = whPerson();
+    if (!p) { $("#wh-days").replaceChildren(el("p", { text: "No grown-ups set up yet." })); return; }
+    $("#wh-bank").checked = p.bank_holidays_off;
+    $("#wh-summary").textContent = `Saved for ${p.name}: ${p.summary}.`;
+    $("#wh-days").replaceChildren(...Object.entries(DAY_NAMES).map(([d, name]) => {
+      const blocks = p.days[d];
+      const night = (b) => (b[0] && b[1] && b[1] <= b[0] ? "Finishes the next morning." : "");
+      const rows = blocks.map((b, i) => {
+        const tag = ` (${name}${blocks.length > 1 ? `, block ${i + 1}` : ""})`;
+        const note = el("p", { class: "meta", id: `wh-${d}-${i}-note`, text: night(b) });
+        const time = (j, word) => el("div", { class: "field" },
+          el("label", { for: `wh-${d}-${i}-${j}` }, word, el("span", { class: "visually-hidden", text: tag })),
+          el("input", { type: "time", id: `wh-${d}-${i}-${j}`, value: b[j], step: 300, "aria-describedby": `wh-${d}-${i}-note`,
+            onchange: (ev) => { b[j] = ev.target.value; note.textContent = night(b); } }));
+        return el("div", { class: "wh-block stack" },
+          el("div", { class: "row two" }, time(0, "Start"), time(1, "Finish")),
+          note,
+          el("button", { type: "button", class: "btn btn-secondary btn-small", text: "Remove", "aria-label": `Remove ${name}${blocks.length > 1 ? ` block ${i + 1}` : " hours"}`,
+            onclick: () => { blocks.splice(i, 1); drawWorkHours(`wh-add-${d}`); } }));
+      });
+      const add = blocks.length < 3 ? el("button", { type: "button", class: "btn btn-secondary btn-small", id: `wh-add-${d}`,
+        text: blocks.length ? "Add another block" : "Add hours", "aria-label": blocks.length ? `Add another block on ${name}` : `Add hours on ${name}`,
+        onclick: () => {
+          const last = blocks[blocks.length - 1];
+          blocks.push(last ? [last[1] && last[1] > last[0] ? last[1] : "", ""] : ["09:00", "17:00"]);
+          drawWorkHours(`wh-${d}-${blocks.length - 1}-0`);
+        } }) : null;
+      return el("div", { class: "wh-day" }, el("fieldset", { class: "stack" }, el("legend", { text: name }),
+        blocks.length ? [...rows, add] : el("div", { class: "row wrap" }, el("p", { class: "meta", text: "Not working." }), add)));
+    }));
+    if (focusId) ($(`#${focusId}`) || $("#wh-days")).focus();
+  }
+  $("#wh-person").addEventListener("change", () => drawWorkHours());
+  $("#wh-bank").addEventListener("change", (ev) => { const p = whPerson(); if (p) p.bank_holidays_off = ev.target.checked; });
+  $("#wh-copy").addEventListener("click", () => {
+    const p = whPerson();
+    if (!p) return;
+    for (const d of ["tue", "wed", "thu", "fri"]) p.days[d] = p.days.mon.map((b) => [...b]);
+    drawWorkHours();
+    toast(p.days.mon.length ? "Tuesday to Friday now match Monday. Save to keep it." : "Monday has no hours, so Tuesday to Friday are now off. Save to keep it.");
+  });
+  $("#wh-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const p = whPerson();
+    if (!p) return;
+    busy(ev.submitter, async () => {
+      const r = await api("/api/work-hours", { method: "POST", body: { person: p.id, days: p.days, bank_holidays_off: $("#wh-bank").checked, region: $("#wh-region").value } });
+      showWorkHours(r, p.id);
+      toast(`${p.name}'s work hours saved`);
+    });
+  });
   $("#gsetup-run").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
     const r = await api("/api/google/setup-check");
     $("#gsetup-summary").textContent = r.summary;

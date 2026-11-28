@@ -647,6 +647,12 @@ def build():
                                                   "shop": "Argos", "person": "me", "link": ""},
                       at=(d - timedelta(days=21)).isoformat())
 
+    # Work hours: Joe's office days, and Sue's school-hours days plus a Thursday night shift.
+    from lifeos import workhours
+    office = [["08:30", "17:30"]]
+    workhours.save(svc, "me", {"mon": office, "tue": office, "wed": office, "thu": office, "fri": [["08:30", "13:00"]]})
+    workhours.save(svc, "wife", {"mon": [["09:15", "14:45"]], "tue": [["09:15", "14:45"]], "thu": [["19:30", "07:30"]]})
+
     # Watch for the (simulated) electrician's reply, as the real scheduler does every 30 minutes.
     import threading
     import time

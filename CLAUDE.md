@@ -58,7 +58,11 @@ lifeos/                 the service
   solver.py             Self-solving to-dos: save_solution tool, Amazon basket links, questions saved to home details
   trades.py             Tradespeople/appointments: detect_trade, arrange_plan, send_request, check_requests (reply/chase/
                         visited), reminders, book (+ confirmation), open_loops (Today "Waiting on"), block_time
-  scheduling.py         free_slots across household calendars (availability hours, notice days, away days)
+  scheduling.py         free_slots across household calendars (availability hours, notice days, away days); busy_times
+                        adds each adult's work hours
+  workhours.py          Work hours per adult (state work_hours: up to 3 blocks a day, night shifts end next day,
+                        bank_holidays_off; gov.uk bank-holidays.json once a week, one try a day, KNOWN fallback); an
+                        all-day "Annual leave"/"Day off" in their calendar frees that day. Busy/free only
   bridge.py             Gemini/Google-apps bridge (5-min job): pick up to-dos Gemini adds to each person's @default
                         Tasks list, sync ticks/deletes made outside Life OS (after_done), mirror trade requests into
                         each sender's "Waiting on" Tasks list and act on ticks there (book suggested time / complete);

@@ -19,6 +19,12 @@ straight to the fix.
 something. Life OS speaks the morning brief, the Tomorrow message and reminders straight to the Nest speaker over
 your Wi-Fi (the Mac's own British voice, or Google Translate's). To ask or add things, talk to the speaker as usual:
 "remind me to ..." lands in Google Tasks and comes into Life OS.
+**Work hours** for each grown-up (Settings → Work hours): up to three blocks a day, night shifts that run into the
+next morning, and bank holidays off (gov.uk's list for England and Wales, Scotland or Northern Ireland). They count as
+busy wherever Life OS looks for a free time: tradespeople's visits, blocking time for a job, the admin hour, date
+night, the school run, childcare gaps, "is anyone in for the parcel" and the assistant's "find a free time". An all-day
+"Annual leave" or "Day off" in your calendar frees that day (it no longer counts as being away; "Holiday" and "Away"
+still do).
 Fixes: dates with day numbers no longer break on Windows; QR code labels are escaped. Speakers: Settings → Voice and
 speakers has a "Life OS address for Home Assistant" (this computer's name on the home network, e.g.
 http://joes-macbook.local:8800), used in the Home Assistant files and the integration download, instead of an

@@ -402,8 +402,9 @@ TOOLS: list[Tool] = [
     Tool("suggest_solution", "Work out how to get a to-do done (products to buy with Amazon basket links, who to "
          "book, steps, or one question). The person then approves with one tap.",
          _obj({"list_name": S, "task_id": S, "hint": S}, ["list_name", "task_id"]), h_suggest_solution),
-    Tool("find_free_times", "Free times in the family calendars: for a tradesperson's visit (default, 2+ days ahead, "
-         "working hours) or, with for_diy, evenings and weekends to do a job yourself.",
+    Tool("find_free_times", "Free times in the family calendars, with each grown-up's usual work hours counted as busy: "
+         "for a tradesperson's visit (default, 2+ days ahead, daytime) or, with for_diy, evenings and weekends to do a "
+         "job yourself.",
          _obj({"duration_min": I, "for_diy": {"type": "boolean"}, "count": I}), h_find_free_times),
     Tool("list_open_loops", "Who the household is waiting on: emails to tradespeople or for appointments awaiting a "
          "reply (needs_you=true when they replied or went quiet), and booked visits in the next 2 weeks.",

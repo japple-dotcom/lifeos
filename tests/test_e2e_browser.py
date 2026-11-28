@@ -837,7 +837,7 @@ def test_v019_christmas_kit_garden_meters_documents_contents_fridge_week(base_ur
 
 def test_v020_brain_dump_letter_freezer_boxes_guests_broken_routines(base_url, browser):
     """v0.20 on a phone: brain dump and a letter, the freezer, a box and its page, guests, something's broken,
-    Settings (Tomorrow message), and the kids' routine on the tablet."""
+    Settings (Tomorrow message, work hours), and the kids' routine on the tablet."""
     url, svc = base_url
     ctx, page = _phone(browser)
     errors = []
@@ -900,6 +900,17 @@ def test_v020_brain_dump_letter_freezer_boxes_guests_broken_routines(base_url, b
     page.locator("#tm-preview").filter(has_text=re.compile(".")).wait_for()
     page.get_by_role("button", name="Save Tomorrow message").click()
     page.locator("#toast").filter(has_text="Saved").wait_for()
+    # Settings: work hours (each grown-up's own; a night shift runs into the next morning)
+    page.locator("#wh-summary").filter(has_text="Mon to Thu 08:30-17:30").wait_for()
+    page.get_by_role("button", name="Add hours on Saturday").click()
+    assert page.get_by_label("Start (Saturday)").input_value() == "09:00"
+    page.get_by_label("Finish (Saturday)").fill("12:00")
+    page.get_by_role("button", name="Save work hours").click()
+    page.locator("#toast").filter(has_text="Joe's work hours saved").wait_for()
+    page.locator("#wh-summary").filter(has_text="Sat 09:00-12:00").wait_for()
+    page.get_by_label("Whose work hours").select_option(label="Sue")
+    page.locator("#wh-summary").filter(has_text="Thu 19:30-07:30").wait_for()
+    assert page.locator("#wh-thu-0-note").inner_text() == "Finishes the next morning."
     assert not errors, errors
     ctx.close()
     # the kids' tablet: tick the routine

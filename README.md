@@ -652,7 +652,9 @@ and lines it up:
    searches for up to three well-reviewed local ones near your area (`household.area` in `config/settings.yaml`,
    for example "Leeds LS6"), with phone, email and website. Without an area it asks you once.
 2. **Times you're free.** Three slots on different days that are clear in everyone's Google Calendar, inside your
-   usual hours (`availability`), at least `trade_notice_days` ahead. Holidays marked "Away" are skipped.
+   usual hours (`availability`), at least `trade_notice_days` ahead, and when at least one of you isn't at work
+   (Settings → Work hours; an all-day "Annual leave" or "Day off" frees that day; bank holidays are off unless
+   unticked). Holidays marked "Away" are skipped.
 3. **A ready email.** "Hello Dave, ... would any of these times suit?" with the times listed. Edit anything, then
    tap **Send email to Spark Electrical** (and confirm). It goes from your own Gmail. Phone-only firms get
    **Call** and **Text** buttons with the message pre-written.
