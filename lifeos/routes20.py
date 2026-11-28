@@ -190,6 +190,34 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
     def api_broken_status(body: dict = BODY, person: str = Depends(person_dep)):
         return _call(lambda: broken.set_status(svc, str(body.get("id", "")), str(body.get("status", ""))))
 
+    # ---------- Google speakers, directly (no Home Assistant) ----------
+    @app.get("/api/voice/cast/speakers")
+    def api_cast_speakers(person: str = Depends(person_dep)):
+        from . import cast
+        if svc.settings.demo:
+            return {"speakers": [{"name": "Kitchen speaker (sample)", "host": "192.168.1.40", "port": 8009, "id": "demo1",
+                                  "model": "Google Nest Mini", "group": False}]}
+        return {"speakers": cast.discover()}
+
+    @app.post("/api/voice/cast")
+    def api_cast_save(body: dict = BODY, person: str = Depends(person_dep)):
+        from . import voice
+        return _call(lambda: voice.save_cast(svc, body.get("speaker") if "speaker" in body else None,
+                                             body.get("engine") if "engine" in body else None,
+                                             body.get("voice") if "voice" in body else None))
+
+    @app.get("/voice/clip/{name}", include_in_schema=False)
+    def voice_clip(name: str):
+        """A spoken clip for a Google speaker to fetch (unguessable link, ten minutes)."""
+        from fastapi.responses import Response
+
+        from . import tts
+        found = tts.clip(name.rsplit(".", 1)[0])
+        if not found:
+            raise HTTPException(404, "Not found.")
+        audio, mime = found
+        return Response(audio, media_type=mime, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
     # ---------- kids' routines (the tablet may tick) ----------
     @app.get("/api/routines")
     def api_routines(who: str = Depends(kids_dep)):

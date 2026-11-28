@@ -1699,7 +1699,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
             request.url.hostname or "", request.url.port if request.url.hostname and not
             str(request.url.hostname).endswith(".ts.net") and request.url.port else 0)
         return {"ha": bool(svc.ha), "speakers": speakers, "speaker": c.get("speaker", ""), "tts_entity": c.get("tts_entity", ""),
-                "lifeos_url": base, "lifeos_url_saved": bool(c.get("lifeos_url")),
+                "lifeos_url": base, "lifeos_url_saved": bool(c.get("lifeos_url")), "cast": voice.cast_cfg(svc),
                 "routines": voice.routine_steps(), "package": voice.ha_package(svc, base), "sentences": voice.ha_sentences(), "sentences_all": voice.ha_sentences(catch_all=True),
                 "announce": voice.announcements(svc)}
 
@@ -1722,7 +1722,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
     def voice_test(person: str = Depends(current_person)):
         ok = voice.speak(svc, f"Hello from Life OS. {voice.answer(svc, 'dinner')}", force=True)
         if not ok:
-            raise HTTPException(400, "Couldn't speak: check Home Assistant is connected and a speaker is chosen.")
+            raise HTTPException(400, voice.LAST_PROBLEM["text"] or "Couldn't speak: check the speaker chosen in Voice and speakers.")
         return {"ok": True}
 
     @app.api_route("/nfc/{tag_id}", methods=["GET", "POST"], dependencies=[Depends(require_key)])

@@ -54,7 +54,8 @@ def items(svc, agent=None, person: str = "") -> list[dict]:
         # Extras
         ("extras", "ha", "Connect Home Assistant (lights, plugs, heating, speakers)", bool(svc.ha),
          "Keys and addresses > Home Assistant", "#settings?sec=computer"),
-        ("extras", "voice", "Choose a speaker for Life OS to talk on", bool(voice.cfg(svc).get("speaker")),
+        ("extras", "voice", "Choose a speaker for Life OS to talk on",
+         bool(voice.cfg(svc).get("speaker") or voice.cast_cfg(svc).get("host")),
          "Settings > Voice and speakers", "#settings?sec=voice"),
         ("extras", "start", "Start Life OS when the computer starts", autostart.enabled(),
          "Settings > Updates and this computer", "#settings?sec=computer"),

@@ -167,6 +167,13 @@ lifeos/                 the service
   routines.py           Kids' morning/bedtime steps (state routines_cfg), ticks per day, leave_in countdown,
                         stars_for() -> kidstuff.stars "routines"
   dates.py              fmt(): "%-d" -> "%#d" on Windows; use strftime(_dfmt("...")) for day numbers
+  cast.py               Google speakers with no Home Assistant: mDNS discovery (_googlecast._tcp, stdlib) and Cast v2
+                        (TLS :8009, hand-encoded protobuf, Default Media Receiver LAUNCH + LOAD). play() a clip URL
+  tts.py                Clip from text: Mac `say` (British voice) / Windows System.Speech / espeak-ng / pico2wave as WAV,
+                        or Google Translate MP3 (chunked); kept in memory 10 min behind a token; /voice/clip/<token>.<ext>
+                        (no sign-in, unguessable). voice.speak uses HA when connected with a speaker, else voice_cast
+                        (state "voice_cast"); the clip URL uses this computer's IP towards the speaker (speakers can't
+                        resolve .local names); a moved speaker is found again by id/name
   store.records         Generic records table (kind, id, JSON, at) for the v0.15+ features; meals.rating column.
                         Pocket money: allowance (state), goals (records "goal"); money moves are chore_log rows
                         (household.is_money_move keeps them off the chores list)

@@ -15,6 +15,10 @@ explains your Consumer Rights Act position by date, and writes the claim to the 
 repair job). **Kids' routines** on the tablet: morning and bedtime picture checklists, a "leave in 10 minutes"
 countdown, and a star for each one finished. **Check the Google set-up** in Settings checks each step and links
 straight to the fix.
+**Google speakers without Home Assistant**: Settings → Voice and speakers → Find speakers, choose one, Save, Say
+something. Life OS speaks the morning brief, the Tomorrow message and reminders straight to the Nest speaker over
+your Wi-Fi (the Mac's own British voice, or Google Translate's). To ask or add things, talk to the speaker as usual:
+"remind me to ..." lands in Google Tasks and comes into Life OS.
 Fixes: dates with day numbers no longer break on Windows; QR code labels are escaped. Speakers: Settings → Voice and
 speakers has a "Life OS address for Home Assistant" (this computer's name on the home network, e.g.
 http://joes-macbook.local:8800), used in the Home Assistant files and the integration download, instead of an

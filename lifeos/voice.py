@@ -189,14 +189,102 @@ def answer(svc, command: str, now: datetime | None = None) -> str:
 
 
 # ---------- speaking on a speaker ----------
+LAST_PROBLEM = {"text": ""}
+
+
+def cast_cfg(svc) -> dict:
+    """The Google speaker Life OS talks to directly (no Home Assistant): name, host, port, id, engine, voice."""
+    import json
+    try:
+        c = json.loads(svc.store.get_state("voice_cast", "") or "{}")
+    except ValueError:
+        c = {}
+    return c if isinstance(c, dict) else {}
+
+
+def save_cast(svc, speaker: dict | None = None, engine: str | None = None, voice: str | None = None) -> dict:
+    import json
+    import re
+    c = cast_cfg(svc)
+    if speaker is not None:
+        if not speaker:
+            for k in ("name", "host", "port", "id"):
+                c.pop(k, None)
+        else:
+            host = str(speaker.get("host") or "")
+            if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host):
+                raise ValueError("Choose one of the speakers Life OS found.")
+            c.update(name=" ".join(str(speaker.get("name") or "Speaker").split())[:60], host=host,
+                     port=int(speaker.get("port") or 8009), id=str(speaker.get("id") or "")[:64])
+    if engine is not None:
+        if engine not in ("", "google"):
+            raise ValueError("Choose this computer's voice or Google Translate's.")
+        c["engine"] = engine
+    if voice is not None:
+        c["voice"] = " ".join(str(voice).split())[:40]
+    svc.store.set_state("voice_cast", json.dumps(c))
+    return c
+
+
+def _lan_port() -> int:
+    try:
+        from . import desktop
+        return int(getattr(desktop.controller, "port", 0) or 8800)
+    except Exception:  # noqa: BLE001
+        return 8800
+
+
+def _speak_cast(svc, msg: str) -> bool:
+    """Says it on the chosen Google speaker directly: makes a clip, and the speaker fetches it from this computer."""
+    from . import cast, tts
+    c = cast_cfg(svc)
+    if not c.get("host"):
+        return False
+    try:
+        audio, mime, _ = tts.make(msg, c.get("engine", ""), c.get("voice", ""))
+    except ValueError as e:
+        LAST_PROBLEM["text"] = str(e)
+        return False
+    token = tts.keep(audio, mime)
+
+    def attempt(host: str, port: int) -> None:
+        url = f"http://{cast.address_towards(host)}:{_lan_port()}/voice/clip/{token}.{tts.ext(mime)}"
+        cast.play(host, url, mime, port=port)
+    try:
+        attempt(c["host"], int(c.get("port") or 8009))
+        return True
+    except OSError as e:
+        problem = str(e)
+    # the speaker may have a new address: look for it again by its id or name
+    found = next((s for s in cast.discover() if (c.get("id") and s["id"] == c["id"]) or s["name"] == c.get("name")), None)
+    if found and (found["host"], found["port"]) != (c["host"], c.get("port")):
+        save_cast(svc, found)
+        try:
+            attempt(found["host"], found["port"])
+            return True
+        except OSError as e:
+            problem = str(e)
+    LAST_PROBLEM["text"] = (f"Couldn't play on {c.get('name', 'the speaker')}: {problem}. Check the speaker is on and "
+                            "on the same Wi-Fi as this computer.")
+    log.warning("cast to %s failed: %s", c.get("name"), problem)
+    return False
+
+
 def speak(svc, text: str, speaker: str = "", force: bool = False) -> bool:
-    """Says it on a Google speaker through Home Assistant. Quiet hours are respected unless force."""
+    """Says it on a Google speaker: through Home Assistant when it's connected and a speaker is chosen there,
+    otherwise directly to the Google speaker chosen in Settings. Quiet hours are respected unless force."""
     from . import household
-    speaker = speaker or cfg(svc).get("speaker", "")
-    if not svc.ha or not speaker or not text.strip():
+    LAST_PROBLEM["text"] = ""
+    if not text.strip():
         return False
     if not force and household.in_quiet_hours(svc.settings):
         return False
+    speaker = speaker or cfg(svc).get("speaker", "")
+    if not (svc.ha and speaker):
+        if not cast_cfg(svc).get("host"):
+            LAST_PROBLEM["text"] = "Choose a speaker first (Settings, Voice and speakers)."
+            return False
+        return _speak_cast(svc, clean_for_speech(text))
     msg = clean_for_speech(text)
     tts = cfg(svc).get("tts_entity", "")
     try:

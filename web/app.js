@@ -2298,7 +2298,42 @@
     $("#voice-package").value = v.package;
     $("#voice-sentences").value = v.sentences;
     $("#voice-sentences-all").value = v.sentences_all || "";
+    const c = v.cast || {};
+    castSpeakers = c.host ? [{ name: c.name, host: c.host, port: c.port, id: c.id }] : castSpeakers;
+    showCastSpeakers(c.host || "");
+    $("#cast-engine").value = c.engine || "";
+    $("#cast-status").textContent = c.host ? `Talking on ${c.name}.` : "No Google speaker chosen yet.";
+    if (v.ha) $("#voice-ha-setup").open = $("#voice-ha-setup").open || !c.host;
   }
+  let castSpeakers = [];
+  function showCastSpeakers(chosen) {
+    const sel = $("#cast-speaker");
+    sel.replaceChildren(el("option", { value: "", text: castSpeakers.length ? "Choose a speaker" : "Press Find speakers" }),
+      ...castSpeakers.map((s) => el("option", { value: s.host, text: s.group ? `${s.name} (speaker group)` : s.name })));
+    sel.value = chosen || "";
+  }
+  $("#cast-find").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    $("#cast-status").textContent = "Looking for Google speakers on this Wi-Fi...";
+    const r = await api("/api/voice/cast/speakers");
+    const chosen = $("#cast-speaker").value;
+    castSpeakers = r.speakers;
+    showCastSpeakers(castSpeakers.some((s) => s.host === chosen) ? chosen : (castSpeakers[0] || {}).host);
+    $("#cast-status").textContent = r.speakers.length ? `Found ${r.speakers.length}. Choose one and press Save speaker.`
+      : "No Google speakers found. Check this computer is on the same Wi-Fi as them (not a guest network), then try again.";
+  }));
+  $("#cast-save").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    const s = castSpeakers.find((x) => x.host === $("#cast-speaker").value) || null;
+    await api("/api/voice/cast", { method: "POST", body: { speaker: s, engine: $("#cast-engine").value } });
+    $("#cast-status").textContent = s ? `Saved: Life OS will talk on ${s.name}.` : "Saved: no speaker.";
+    toast("Saved");
+  }));
+  $("#cast-test").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    $("#cast-status").textContent = "Speaking...";
+    try { await api("/api/voice/test", { method: "POST" }); }
+    catch (e) { $("#cast-status").textContent = e.message; throw e; }
+    $("#cast-status").textContent = "Done: you should have heard tonight's dinner.";
+    toast("Listen to the speaker");
+  }));
   $("#voice-save").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
     await api("/api/voice/settings", { method: "POST", body: { speaker: $("#voice-speaker").value, tts_entity: $("#voice-tts").value.trim(),
       lifeos_url: $("#voice-url").value.trim() } });

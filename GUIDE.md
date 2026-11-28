@@ -186,6 +186,8 @@ are just for fun; pocket money still only comes from chores.
 - **Guests** (Home): add a visit for a checklist; print the guest sheet with the Wi-Fi code.
 - **Something's broken** (Home): type what it is to see your rights and write to the shop (as a Gmail draft).
 - **Kids' routines**: on the tablet, tap **Routine**; each step ticks off, and a finished routine is a star.
+- **The kitchen speaker**: Settings → Voice and speakers → **Find speakers**, choose it, **Save speaker**. Life OS
+  then says the morning brief and tomorrow's message out loud. To add a job by voice: "Hey Google, remind me to ...".
 
 ## Parties, recipes and better prices
 

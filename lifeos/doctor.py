@@ -139,7 +139,16 @@ def check_voice(svc) -> list[tuple[str, str]]:
     from . import voice
     speaker = voice.cfg(svc).get("speaker")
     if not svc.ha:
-        return []
+        c = voice.cast_cfg(svc)
+        if not c.get("host"):
+            return []
+        import socket
+        try:
+            socket.create_connection((c["host"], int(c.get("port") or 8009)), timeout=3).close()
+        except OSError:
+            return [(WARN, f"The speaker {c.get('name', '')} isn't answering at {c['host']} (is it plugged in and on this "
+                           "Wi-Fi?). Settings > Voice and speakers > Find speakers picks it up again.")]
+        return [(OK, f"Speaker ready: {c.get('name', c['host'])} (straight to the Google speaker)")]
     if not speaker:
         return [(WARN, "No speaker chosen for Life OS to talk on (Settings > Voice and speakers).")]
     try:

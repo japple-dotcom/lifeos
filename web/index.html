@@ -1170,10 +1170,32 @@
 
       <section class="block card stack" id="voice" aria-labelledby="voice-title">
         <h2 id="voice-title">Voice and speakers</h2>
-        <p class="hint">Google speakers can't pass what you say straight to Life OS (Google stopped that for all apps in 2023), so they go through Home Assistant: fixed phrases answered out loud, and announcements. For saying anything at all, use Home Assistant's own voice assistant: "ask Life OS to move the dentist to Friday". Things Gemini adds to Google Tasks come into Life OS too, and shopping ones go on the Shopping list.</p>
-        <p id="voice-ha" class="notice" hidden>Connect Home Assistant first (Keys and addresses, above). Its Google Cast integration finds your Google speakers.</p>
+        <p class="hint">Life OS can say the morning brief, the evening Tomorrow message and reminders out loud on one of your Google speakers, straight over your Wi-Fi. To ask or add things, talk to the speaker as usual: "Hey Google, what's on today?" reads the calendar Life OS keeps up to date, and "Hey Google, remind me to book the boiler service" (or "...to buy oat milk") comes into Life OS within five minutes.</p>
+        <div id="cast-block" class="stack">
+          <h3>Your Google speaker</h3>
+          <p class="hint" id="cast-hint">Life OS must be running on this computer, on the same Wi-Fi as the speaker. A message stops whatever that speaker was playing. If the computer asks whether Life OS may accept incoming connections, choose Allow.</p>
+          <button type="button" class="btn btn-secondary btn-block" id="cast-find">Find speakers</button>
+          <div class="field">
+            <label for="cast-speaker">Google speaker Life OS talks on</label>
+            <select id="cast-speaker" aria-describedby="cast-hint"><option value="">Press Find speakers</option></select>
+          </div>
+          <div class="field">
+            <label for="cast-engine">Voice it speaks in</label>
+            <select id="cast-engine"><option value="">This computer's own voice (British, works offline)</option><option value="google">Google Translate's voice (needs the internet)</option></select>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary" id="cast-save">Save speaker</button>
+            <button type="button" class="btn btn-secondary" id="cast-test">Say something</button>
+          </div>
+          <p id="cast-status" role="status" aria-live="polite"></p>
+        </div>
+        <details id="voice-ha-setup">
+          <summary>With Home Assistant (optional)</summary>
+          <div class="stack">
+        <p class="hint">Only if you run Home Assistant: fixed "Hey Google" phrases answered by Life OS, and a Home Assistant Voice speaker you can talk to freely.</p>
+        <p id="voice-ha" class="notice" hidden>Connect Home Assistant first (Keys and addresses, above).</p>
         <div class="field">
-          <label for="voice-speaker">Speaker Life OS talks on</label>
+          <label for="voice-speaker">Home Assistant speaker Life OS talks on</label>
           <select id="voice-speaker"><option value="">Choose a speaker</option></select>
         </div>
         <div class="field">
@@ -1187,8 +1209,8 @@
           <input id="voice-url" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="voice-url-hint">
         </div>
         <div class="btn-row">
-          <button type="button" class="btn btn-secondary" id="voice-save">Save</button>
-          <button type="button" class="btn btn-secondary" id="voice-test">Say something</button>
+          <button type="button" class="btn btn-secondary" id="voice-save">Save Home Assistant voice</button>
+          <button type="button" class="btn btn-secondary" id="voice-test">Say something through Home Assistant</button>
         </div>
         <details>
           <summary>Phrases for your Google speakers</summary>
@@ -1216,6 +1238,8 @@
               <li>Settings, Voice assistants, your assistant: choose Life OS as the conversation agent.</li>
             </ol>
             <a class="btn btn-secondary btn-block" href="/api/voice/integration.zip" download="lifeos-home-assistant.zip">Download the Home Assistant integration</a>
+          </div>
+        </details>
           </div>
         </details>
       </section>

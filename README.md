@@ -202,10 +202,27 @@ On Octopus Agile or Go: put the tariff code in Settings → Keys and list the ap
 switches that plug **on** at the cheap time (set the programme going with the plug off). Life OS never turns
 anything off.
 
-### Talking to it: Google speakers and Home Assistant Assist
+### Talking to it: Google speakers (no Home Assistant needed)
+
+**Life OS speaking.** Settings → **Voice and speakers** → **Find speakers** lists the Google speakers and speaker
+groups on your Wi-Fi (Nest Mini, Nest Audio, Nest Hub...). Choose one, **Save speaker**, **Say something**. From then
+on the morning brief, the evening Tomorrow message (tick "say it on the kitchen speaker"), bins and other spoken
+reminders play on it, never in quiet hours. Life OS makes the clip with the computer's own voice (a British one on a
+Mac; Windows' voice; espeak on Linux) or, if you choose, Google Translate's voice, and the speaker fetches it from
+this computer over the home network (an unguessable link that lasts ten minutes). It needs Life OS running on a
+computer on the same Wi-Fi (allow incoming connections if asked), and a message stops whatever that speaker was
+playing. If the speaker gets a new address, Life OS finds it again by name.
+
+**Asking and adding.** Talk to the speaker as usual: "Hey Google, what's on today?" reads the Google Calendar Life OS
+keeps up to date, and "Hey Google, remind me to book the boiler service" goes into Google Tasks, which Life OS picks
+up within five minutes and sorts. Say "remind me to buy oat milk" for shopping: the speaker's own shopping list lives
+in Google Keep, which Life OS can't read; "buy ..." reminders go onto Life OS's Shopping list.
+
+### With Home Assistant (optional): fixed phrases and talking freely
 
 Google switched off third-party voice apps on its speakers in June 2023, so "Hey Google, talk to Life OS" can't
-exist. Life OS works through Home Assistant instead (Settings → **Voice and speakers** has everything to copy):
+exist. With Home Assistant, Life OS can also answer fixed phrases (Settings → **Voice and speakers** → **With Home
+Assistant** has everything to copy):
 
 | How | Say | What happens |
 |---|---|---|
