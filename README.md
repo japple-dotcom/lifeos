@@ -216,7 +216,9 @@ exist. Life OS works through Home Assistant instead (Settings → **Voice and sp
 | The kitchen display | Tap **Ask** and speak | Read-only questions ("what's on tomorrow?") answered on the screen and out loud. |
 | A speaker just for Life OS | "Move the dentist to Friday" | A Home Assistant Voice speaker, or a Google Nest Mini with its board swapped for an open one: use the "everything goes to Life OS" sentences in Settings → Voice and speakers, and no "ask Life OS" is needed. |
 
-Setup: connect Home Assistant (Settings → Keys) with the Google Cast integration on, pick the speaker, then copy
+Setup: connect Home Assistant (Settings → Keys) with the Google Cast integration on, pick the speaker, check the
+**Life OS address for Home Assistant** (this computer's name on the home network, e.g.
+`http://joes-macbook.local:8800`; Home Assistant can't use localhost or the Tailscale address), then copy
 the package into `packages/lifeos_voice.yaml` and the sentences into `custom_sentences/en/lifeos.yaml` in Home
 Assistant (packages switched on in `configuration.yaml`: `homeassistant: packages: !include_dir_named packages`),
 add `lifeos_key: <household key>` to `secrets.yaml`, restart Home Assistant, and expose the Life OS

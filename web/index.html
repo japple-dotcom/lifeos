@@ -1181,6 +1181,11 @@
           <p class="hint" id="voice-tts-hint">For example tts.home_assistant_cloud or tts.google_translate_en_com. Blank uses Google Translate's voice.</p>
           <input id="voice-tts" type="text" autocomplete="off" aria-describedby="voice-tts-hint">
         </div>
+        <div class="field">
+          <label for="voice-url">Life OS address for Home Assistant</label>
+          <p class="hint" id="voice-url-hint">How Home Assistant reaches Life OS on this computer, over your home Wi-Fi. Usually this computer's name ending in .local, port 8800. It goes into the files below.</p>
+          <input id="voice-url" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="voice-url-hint">
+        </div>
         <div class="btn-row">
           <button type="button" class="btn btn-secondary" id="voice-save">Save</button>
           <button type="button" class="btn btn-secondary" id="voice-test">Say something</button>

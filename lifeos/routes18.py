@@ -227,9 +227,11 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
                                str(body.get("person", "")), str(body.get("language", "en")))
 
     @app.get("/api/voice/integration.zip")
-    def api_voice_integration(person: str = Depends(person_dep)):
-        from . import __version__
-        return Response(assist.integration_zip(__version__), media_type="application/zip",
+    def api_voice_integration(request: Request, person: str = Depends(person_dep)):
+        from . import __version__, voice
+        host = request.url.hostname or ""
+        url = voice.cfg(svc).get("lifeos_url") or voice.lan_url(host, 0 if host.endswith(".ts.net") else (request.url.port or 0))
+        return Response(assist.integration_zip(__version__, url), media_type="application/zip",
                         headers={"Content-Disposition": 'attachment; filename="lifeos-home-assistant.zip"'})
 
     # ---------- the household key, on this computer only (from the menu bar icon) ----------

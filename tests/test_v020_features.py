@@ -403,3 +403,27 @@ def test_v020_screens_ship_with_the_app():
     for f in ("next.js", "qrdraw.js", "pages.js", "box.js", "labels.js", "guest.js", "kids.js", "wall.js"):
         assert ".innerHTML" not in (ROOT / "web" / f).read_text(), f
     assert "window.LifeOSNext" in (ROOT / "web" / "app.js").read_text()
+
+
+# ---------- speakers: the address Home Assistant uses to reach Life OS ----------
+def test_home_assistant_gets_this_computers_network_address(svc, monkeypatch):
+    import io
+    import socket
+    import zipfile
+
+    from lifeos import assist, voice
+    monkeypatch.setattr(socket, "gethostname", lambda: "roger2020s-MacBook-Pro.local")
+    assert voice.lan_url("localhost", 8800) == "http://roger2020s-MacBook-Pro.local:8800"
+    assert voice.lan_url("roger2020s-macbook-pro.tailc9ff97.ts.net", 0) == "http://roger2020s-MacBook-Pro.local:8800"
+    assert voice.lan_url("192.168.1.20", 8800) == "http://192.168.1.20:8800"
+    c = client_for(svc)
+    v = c.get("/api/voice").json()
+    assert v["lifeos_url"] == "http://roger2020s-MacBook-Pro.local:8800"
+    assert 'url: "http://roger2020s-MacBook-Pro.local:8800/api/voice/command"' in v["package"]
+    assert c.post("/api/voice/settings", json={"lifeos_url": "http://evil/x?y"}).status_code == 400
+    assert c.post("/api/voice/settings", json={"lifeos_url": "http://192.168.1.50:8800/"}).status_code == 200
+    assert c.get("/api/voice").json()["lifeos_url"] == "http://192.168.1.50:8800"
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/voice/integration.zip").content))
+    flow = z.read("lifeos/config_flow.py").decode()
+    assert 'default="http://192.168.1.50:8800"' in flow and "__LIFEOS_URL__" not in flow
+    assert 'default="http://192.168.1.10:8800"' in assist.integration_files("0", 'http://x"; import os')["lifeos/config_flow.py"]

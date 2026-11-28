@@ -1694,8 +1694,12 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
             except Exception as e:
                 log.warning("speakers unreadable: %s", e)
         c = voice.cfg(svc)
-        base = s.behaviour.get("voice", {}).get("lifeos_url_for_ha") or f"http://{request.url.hostname}:{request.url.port or 8800}"
+        c0 = voice.cfg(svc)
+        base = c0.get("lifeos_url") or c0.get("lifeos_url_for_ha") or voice.lan_url(
+            request.url.hostname or "", request.url.port if request.url.hostname and not
+            str(request.url.hostname).endswith(".ts.net") and request.url.port else 0)
         return {"ha": bool(svc.ha), "speakers": speakers, "speaker": c.get("speaker", ""), "tts_entity": c.get("tts_entity", ""),
+                "lifeos_url": base, "lifeos_url_saved": bool(c.get("lifeos_url")),
                 "routines": voice.routine_steps(), "package": voice.ha_package(svc, base), "sentences": voice.ha_sentences(), "sentences_all": voice.ha_sentences(catch_all=True),
                 "announce": voice.announcements(svc)}
 
@@ -1707,6 +1711,11 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
                 if v and not re.fullmatch(r"(media_player|tts)\.[a-z0-9_]+", v):
                     raise HTTPException(400, "That isn't a Home Assistant entity.")
                 svc.store.set_state(f"voice_{k}", v)
+        if "lifeos_url" in body:
+            v = str(body["lifeos_url"] or "").strip().rstrip("/")
+            if v and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{2,5})?", v):
+                raise HTTPException(400, "Give the address like http://joes-macbook.local:8800 (no path).")
+            svc.store.set_state("voice_lifeos_url", v)
         return {"speaker": voice.cfg(svc).get("speaker", ""), "tts_entity": voice.cfg(svc).get("tts_entity", "")}
 
     @app.post("/api/voice/test")

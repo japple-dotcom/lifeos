@@ -2292,6 +2292,7 @@
     if (v.speaker && !v.speakers.some((x) => x.id === v.speaker)) sel.append(el("option", { value: v.speaker, text: v.speaker }));
     sel.value = v.speaker || "";
     $("#voice-tts").value = v.tts_entity || "";
+    $("#voice-url").value = v.lifeos_url || "";
     $("#voice-routines").replaceChildren(...v.routines.map((r) => el("li", {},
       el("strong", { text: `"Hey Google, ${r.phrase}"` }), el("span", { class: "meta", text: ` · scene: ${r.scene}` }))));
     $("#voice-package").value = v.package;
@@ -2299,7 +2300,8 @@
     $("#voice-sentences-all").value = v.sentences_all || "";
   }
   $("#voice-save").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
-    await api("/api/voice/settings", { method: "POST", body: { speaker: $("#voice-speaker").value, tts_entity: $("#voice-tts").value.trim() } });
+    await api("/api/voice/settings", { method: "POST", body: { speaker: $("#voice-speaker").value, tts_entity: $("#voice-tts").value.trim(),
+      lifeos_url: $("#voice-url").value.trim() } });
     toast("Saved"); renderVoice();
   }));
   $("#voice-test").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {

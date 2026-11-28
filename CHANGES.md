@@ -15,7 +15,10 @@ explains your Consumer Rights Act position by date, and writes the claim to the 
 repair job). **Kids' routines** on the tablet: morning and bedtime picture checklists, a "leave in 10 minutes"
 countdown, and a star for each one finished. **Check the Google set-up** in Settings checks each step and links
 straight to the fix.
-Fixes: dates with day numbers no longer break on Windows; QR code labels are escaped.
+Fixes: dates with day numbers no longer break on Windows; QR code labels are escaped. Speakers: Settings → Voice and
+speakers has a "Life OS address for Home Assistant" (this computer's name on the home network, e.g.
+http://joes-macbook.local:8800), used in the Home Assistant files and the integration download, instead of an
+address Home Assistant couldn't reach (localhost or the Tailscale one).
 
 ## 0.19.0
 Christmas: a budget for each person with ideas from Gift ideas, what's bought, what it cost and whether it's

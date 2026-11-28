@@ -87,7 +87,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 DOMAIN = "lifeos"
 SCHEMA = vol.Schema({
-    vol.Required("url", default="http://192.168.1.10:8800"): str,
+    vol.Required("url", default="__LIFEOS_URL__"): str,
     vol.Required("key"): str,
 })
 
@@ -207,12 +207,16 @@ on a phone.
 """
 
 
-def integration_files(version: str) -> dict[str, str]:
+def integration_files(version: str, url: str = "") -> dict[str, str]:
+    """The custom integration; `url` (this computer's address on the home network) is filled in as the default."""
+    import re
     manifest = {**MANIFEST, "version": version}
+    if not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{2,5})?", url or ""):
+        url = "http://192.168.1.10:8800"
     return {
         "lifeos/manifest.json": json.dumps(manifest, indent=2) + "\n",
         "lifeos/__init__.py": INIT_PY,
-        "lifeos/config_flow.py": CONFIG_FLOW_PY,
+        "lifeos/config_flow.py": CONFIG_FLOW_PY.replace("__LIFEOS_URL__", url),
         "lifeos/conversation.py": CONVERSATION_PY,
         "lifeos/strings.json": json.dumps(STRINGS, indent=2) + "\n",
         "lifeos/translations/en.json": json.dumps(STRINGS, indent=2) + "\n",
@@ -220,9 +224,9 @@ def integration_files(version: str) -> dict[str, str]:
     }
 
 
-def integration_zip(version: str) -> bytes:
+def integration_zip(version: str, url: str = "") -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, body in integration_files(version).items():
+        for name, body in integration_files(version, url).items():
             z.writestr(name, body)
     return buf.getvalue()

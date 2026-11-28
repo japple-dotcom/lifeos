@@ -45,11 +45,29 @@ COMMANDS = {
 def cfg(svc) -> dict:
     """settings.yaml `voice:`, with the speaker and voice chosen in the app on top."""
     out = dict(svc.settings.behaviour.get("voice") or {})
-    for k in ("speaker", "tts_entity"):
+    for k in ("speaker", "tts_entity", "lifeos_url"):
         v = svc.store.get_state(f"voice_{k}", "")
         if v:
             out[k] = v
     return out
+
+
+def lan_url(request_host: str = "", port: int = 0) -> str:
+    """How Home Assistant (on its own box) reaches Life OS on this computer: the computer's local network name
+    (e.g. http://joes-macbook.local:8800), never localhost (that would be Home Assistant itself) and never the
+    Tailscale address (Home Assistant isn't on Tailscale unless you add it)."""
+    import socket
+    host = (request_host or "").strip("[]").lower()
+    if not host or host in ("localhost", "127.0.0.1", "::1", "testserver", "testclient") or host.endswith(".ts.net"):
+        name = socket.gethostname() or "localhost"
+        host = name if "." in name else f"{name}.local"
+    if not port:
+        try:
+            from . import desktop
+            port = getattr(desktop.controller, "port", 0) or 8800
+        except Exception:  # noqa: BLE001 - not running as the app (tests, docker)
+            port = 8800
+    return f"http://{host}:{port}"
 
 
 def _tz(svc) -> ZoneInfo:
