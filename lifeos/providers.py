@@ -6,10 +6,14 @@ callback that executes a tool call (through the shared safety policy) and return
 from __future__ import annotations
 
 import json
+import logging
+import time
 from collections.abc import Callable
 
 ToolCallback = Callable[[str, dict], "tuple[str, bool]"]
 MAX_STEPS = 15
+GEMINI_RETRY_WAITS = (3, 8)  # seconds before trying again when Gemini answers with a server error (500-504)
+log = logging.getLogger("lifeos.providers")
 STOPPED = "Stopped after too many steps; check the event log."
 
 
@@ -109,9 +113,7 @@ class GeminiProvider:
         parts = [types.Part.from_bytes(data=image[0], mime_type=image[1])] if image else []
         contents.append(types.Content(role="user", parts=parts + [types.Part(text=prompt)]))
         for _ in range(MAX_STEPS):
-            resp = self.client.models.generate_content(
-                model=self.model_deep if deep else self.model, contents=contents, config=config,
-            )
+            resp = self._generate(model=self.model_deep if deep else self.model, contents=contents, config=config)
             if not resp.candidates or resp.candidates[0].content is None:
                 return "The AI returned no answer (possibly blocked by a safety filter)."
             reply = resp.candidates[0].content
@@ -134,6 +136,22 @@ class GeminiProvider:
                 responses.append(part)
             contents.append(types.Content(role="user", parts=responses))
         return STOPPED
+
+
+    def _generate(self, **kw):
+        """generate_content, tried again after a pause when Gemini has a passing problem on its side (a 5xx, such as
+        "the model is overloaded"); the Claude client already does this itself. Tools are never run twice: only the
+        request to Gemini is repeated."""
+        for wait in (*GEMINI_RETRY_WAITS, None):
+            try:
+                return self.client.models.generate_content(**kw)
+            except Exception as e:
+                code = next((v for v in (getattr(e, a, None) for a in ("code", "status_code")) if isinstance(v, int)), 0)
+                if code < 500 or wait is None:
+                    raise
+                log.warning("Gemini server error %s, trying again in %ss: %s", code, wait, str(e)[:200])
+                time.sleep(wait)
+        raise AssertionError("unreachable")
 
 
 PROVIDERS = {"claude": ClaudeProvider, "gemini": GeminiProvider}

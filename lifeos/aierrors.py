@@ -51,7 +51,11 @@ def explain(e: Exception, provider: str = "") -> str:
         detail = msg.split("'message': '")[-1].split("'")[0] if "'message': '" in msg else msg
         return f"{who} turned the request down: {detail[:160]}"
     if code >= 500:
-        return f"{who} had a problem on its side. Try again in a few minutes."
+        detail = msg.split("'message': '")[-1].split("'")[0] if "'message': '" in msg else ""
+        tried = " Life OS tried three times." if gem else ""
+        why = f" ({code}: {detail[:120].rstrip('.')})" if detail else f" ({code})"
+        return (f"{who} had a problem on its side{why}.{tried} Try again in a few minutes"
+                + (", or choose another Gemini model in Settings > Keys and addresses." if gem else "."))
     return f"{who} couldn't answer ({name}: {msg[:120]})."
 
 

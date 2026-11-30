@@ -1816,3 +1816,46 @@ def test_build_services_records_why_notifications_failed(tmp_path, monkeypatch):
     s = Settings(db_path=str(tmp_path / "x.db"), google_token_file=str(tmp_path / "secrets" / "google_token.json"))
     svc = app_module.build_services(s)
     assert svc.pusher is None and svc.push_problem == "RuntimeError: key folder is read-only"
+
+
+class GeminiServerError(Exception):
+    """Shaped like google.genai.errors.ServerError: a .code and Google's JSON in the text."""
+
+    def __init__(self, code=503, message="The model is overloaded. Please try again later."):
+        self.code = code
+        super().__init__(f"{code} UNAVAILABLE. {{'error': {{'code': {code}, 'message': '{message}', 'status': 'UNAVAILABLE'}}}}")
+
+
+class FlakyGemini(ScriptedGemini):
+    def __init__(self, replies, failures):
+        super().__init__(replies)
+        self.failures = list(failures)
+
+    def _gen(self, model, contents, config):
+        if self.failures:
+            raise self.failures.pop(0)
+        return super()._gen(model, contents, config)
+
+
+def test_gemini_server_errors_are_tried_again_without_running_tools_twice(svc, monkeypatch):
+    from lifeos import aierrors, providers
+    monkeypatch.setattr(providers, "GEMINI_RETRY_WAITS", (0, 0))
+    gem = FlakyGemini([[g_call("add_task", {"list_name": "Shopping", "title": "Eggs"})], [types.Part(text="Added.")]],
+                      [GeminiServerError(503)])
+    agent = Agent(svc, provider=GeminiProvider(client=gem, model="m", model_deep="m"))
+    assert agent.run("add eggs") == "Added."
+    assert [t[:2] for t in svc.google.me.tasks] == [("Shopping", "Eggs")]  # once
+    # Three server errors in a row: give up, and say what Google said.
+    gem = FlakyGemini([], [GeminiServerError(500, "An internal error has occurred")] * 3)
+    with pytest.raises(GeminiServerError) as e:
+        GeminiProvider(client=gem, model="m").chat("s", [], "plan dinners", lambda n, a: ("", False))
+    assert gem.failures == []
+    text = aierrors.explain(e.value, "gemini")
+    assert text.startswith("Gemini had a problem on its side (500: An internal error has occurred). Life OS tried three")
+    assert "choose another Gemini model" in text
+    # A request Gemini turns down is not repeated.
+    bad = GeminiServerError(400, "Invalid argument")
+    gem = FlakyGemini([[types.Part(text="never")]], [bad])
+    with pytest.raises(GeminiServerError):
+        GeminiProvider(client=gem, model="m").chat("s", [], "x", lambda n, a: ("", False))
+    assert gem.replies  # not asked again
