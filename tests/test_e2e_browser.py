@@ -89,8 +89,20 @@ def test_a_day_in_the_app(base_url, browser):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    # Sign in: wrong key first
+    # Sign in while Life OS can't be reached: say why there are no names, and try again once it's back
+    page.route("**/api/people", lambda route: route.abort())
     page.goto(f"{url}/app/")
+    page.get_by_role("alert").filter(has_text="Tailscale is connected on this phone").wait_for()
+    page.get_by_label("Household key").fill("demo")
+    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("alert").filter(has_text="Can't reach Life OS").wait_for()
+    assert page.get_by_role("button", name="Joe").count() == 0
+    page.unroute("**/api/people")
+    page.get_by_role("button", name="Try again").click()
+    page.get_by_role("button", name="Joe").wait_for()
+    assert page.get_by_role("alert").inner_text() == ""
+
+    # Sign in: wrong key first
     page.get_by_role("button", name="Joe").click()
     page.get_by_label("Household key").fill("wrong")
     page.get_by_role("button", name="Sign in").click()

@@ -70,7 +70,7 @@
     }
     let res;
     try { res = await fetch(path, init); }
-    catch { throw new OfflineError("Can't reach Life OS. Check you're on home Wi-Fi or Tailscale is on."); }
+    catch { throw new OfflineError("Can't reach Life OS. Check Tailscale is connected on this phone and Life OS is running on the computer."); }
     if (res.status === 401 && !opts.signingIn) throw new AuthError("Please sign in");
     let data = null;
     try { data = await res.json(); } catch { /* not json */ }
@@ -243,9 +243,16 @@
     show("login");
     const box = $("#login-people");
     box.replaceChildren();
+    $("#login-error").textContent = "";
     try {
       state.people = await api("/api/people");
-    } catch (e) { $("#login-error").textContent = e.message; return; }
+    } catch (e) {
+      // The sign-in page is kept on the phone, but the names come from Life OS: say why they're missing.
+      state.people = [];
+      $("#login-error").textContent = e.message;
+      box.append(el("button", { type: "button", class: "btn btn-secondary", text: "Try again", onclick: (ev) => busy(ev.currentTarget, showLogin) }));
+      return;
+    }
     chosenPerson = prefs.get("person", state.people[0] && state.people[0].id);
     for (const p of state.people) {
       const b = el("button", { type: "button", class: "btn btn-secondary", "aria-pressed": String(p.id === chosenPerson),
@@ -261,6 +268,7 @@
     ev.preventDefault();
     const key = $("#login-key").value.trim();
     const err = $("#login-error");
+    if (!state.people || !state.people.length) { showLogin(); return; }  // couldn't reach Life OS: try again
     err.textContent = "";
     if (!chosenPerson) { err.textContent = "Choose who is using this phone."; return; }
     if (!key) { err.textContent = "Enter the household key."; $("#login-key").focus(); return; }

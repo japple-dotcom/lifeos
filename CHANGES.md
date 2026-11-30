@@ -25,7 +25,7 @@ busy wherever Life OS looks for a free time: tradespeople's visits, blocking tim
 night, the school run, childcare gaps, "is anyone in for the parcel" and the assistant's "find a free time". An all-day
 "Annual leave" or "Day off" in your calendar frees that day (it no longer counts as being away; "Holiday" and "Away"
 still do).
-Fixes: dates with day numbers no longer break on Windows; QR code labels are escaped. Speakers: Settings → Voice and
+Fixes: the sign-in page now says when it can't reach Life OS (instead of an empty "Who is using this phone?"), with a Try again button; dates with day numbers no longer break on Windows; QR code labels are escaped. Speakers: Settings → Voice and
 speakers has a "Life OS address for Home Assistant" (this computer's name on the home network, e.g.
 http://joes-macbook.local:8800), used in the Home Assistant files and the integration download, instead of an
 address Home Assistant couldn't reach (localhost or the Tailscale one).
