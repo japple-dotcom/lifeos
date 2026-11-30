@@ -175,6 +175,10 @@ def check_bridge(svc) -> list[tuple[str, str]]:
 
 
 def check_backups(svc) -> list[tuple[str, str]]:
+    return _check_offsite(svc) + check_sheet_copy(svc)
+
+
+def _check_offsite(svc) -> list[tuple[str, str]]:
     import time as _t
 
     from . import offsite
@@ -189,6 +193,19 @@ def check_backups(svc) -> list[tuple[str, str]]:
     if _t.time() - float(last.get("at", 0)) > 3 * 86400:
         return [(WARN, "The last good backup is more than 3 days old (is the backup folder or USB stick there?).")]
     return [(OK, f"Backed up and checked: {last.get('when', '')}")]
+
+
+def check_sheet_copy(svc) -> list[tuple[str, str]]:
+    from . import sheetcopy
+    try:
+        st = sheetcopy.status(svc)
+    except Exception as e:  # noqa: BLE001
+        return [(WARN, f"Couldn't check the spreadsheet copy: {e}")]
+    if not st["on"]:
+        return []
+    if st["error"]:
+        return [(FAIL, f"The spreadsheet copy isn't updating: {st['error']}")]
+    return [(OK, f"Spreadsheet copy in {st['name']}'s Google Drive, updated {st['at']}")]
 
 
 def check_disk(svc) -> list[tuple[str, str]]:

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from fastapi import Body, Depends, HTTPException, Request
 
-from . import (boxes, braindump, broken, freezer, googlesetup, guests, letters, mailtodo, routines, tomorrow,
+from . import (boxes, braindump, broken, freezer, googlesetup, guests, letters, mailtodo, routines, sheetcopy, tomorrow,
                workhours)
 
 log = logging.getLogger("lifeos.routes20")
@@ -218,6 +218,18 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
             raise HTTPException(404, "Not found.")
         audio, mime = found
         return Response(audio, media_type=mime, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    # ---------- v0.21: the spreadsheet copy in Google Drive ----------
+    @app.get("/api/sheet-copy")
+    def api_sheet_copy(person: str = Depends(person_dep)):
+        return sheetcopy.status(svc)
+
+    @app.post("/api/sheet-copy")
+    def api_sheet_copy_set(body: dict | None = OPTIONAL_BODY, person: str = Depends(person_dep)):
+        body = body or {}
+        if "on" in body:
+            return _call(lambda: sheetcopy.turn(svc, bool(body["on"]), body.get("person") or None))
+        return _call(lambda: sheetcopy.run(svc, force=True))
 
     # ---------- work hours (each grown-up's; busy for every "find a free time") ----------
     @app.get("/api/work-hours")

@@ -389,14 +389,14 @@ def test_day_numbers_in_dates_work_on_windows(monkeypatch):
 # ---------- the app ----------
 def test_v020_screens_ship_with_the_app():
     from lifeos import __version__
-    assert __version__ == "0.20.0"
+    assert __version__ >= "0.20.0"
     index = (ROOT / "web" / "index.html").read_text()
     for needed in ('src="next.js"', 'src="qrdraw.js"', 'id="dump-dialog"', 'id="letter-photo"', 'id="freezer-block"',
                    'id="boxes-block"', 'id="guests-block"', 'id="broken-block"', 'id="routines-block"', 'id="gsetup-run"',
                    'id="tomorrow-form"', 'id="mailtodo-run"', 'id="wh-form"'):
         assert needed in index
     sw = (ROOT / "web" / "sw.js").read_text()
-    assert '"lifeos-shell-v26"' in sw
+    assert '"lifeos-shell-v28"' in sw
     for f in ("next.js", "qrdraw.js", "pages.js", "box.html", "box.js", "labels.html", "labels.js", "guest.html",
               "guest.js", "sheets.css"):
         assert f'"{f}"' in sw and (ROOT / "web" / f).exists()

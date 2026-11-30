@@ -62,22 +62,53 @@
 
   class AuthError extends Error {}
   class OfflineError extends Error {}
+
+  // ---------- offline copy: the last Today, to-dos, lists and dinners Life OS sent, kept on this phone so the app
+  // still opens and shows them when the computer can't be reached. Cleared when someone signs out. ----------
+  const OFFLINE = "lifeos.offline:";
+  const OFFLINE_PATHS = [/^\/api\/me$/, /^\/api\/today(\?|$)/, /^\/api\/todos$/, /^\/api\/tasks\?/, /^\/api\/meals$/];
+  const offlineKey = (path) => OFFLINE + path.replace(/[?&]fresh=1/, "");
+  let offlineAt = 0;  // when the copy on screen was saved, while Life OS can't be reached
+  const offlineCopy = {
+    save(path, data) {
+      try {
+        localStorage.setItem(offlineKey(path), JSON.stringify({ at: Date.now(), data }));
+        const lists = Object.keys(localStorage).filter((k) => k.startsWith(`${OFFLINE}/api/tasks?`));
+        if (lists.length > 12) {  // keep the 12 lists opened most recently
+          lists.map((k) => [k, (JSON.parse(localStorage.getItem(k) || "{}").at || 0)]).sort((a, b) => a[1] - b[1])
+            .slice(0, lists.length - 12).forEach(([k]) => localStorage.removeItem(k));
+        }
+      } catch { /* storage full or blocked: just no offline copy */ }
+    },
+    load(path) { try { return JSON.parse(localStorage.getItem(offlineKey(path)) || "null"); } catch { return null; } },
+    clear() {
+      try { Object.keys(localStorage).filter((k) => k.startsWith(OFFLINE)).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
+      offlineAt = 0;
+    },
+  };
   async function api(path, opts = {}) {
     const init = { credentials: "same-origin", ...opts, headers: { ...(opts.headers || {}) } };
     if (opts.body && typeof opts.body !== "string" && !(opts.body instanceof Blob)) {
       init.body = JSON.stringify(opts.body);
       init.headers["Content-Type"] = "application/json";
     }
+    const keep = (opts.method || "GET").toUpperCase() === "GET" && OFFLINE_PATHS.some((r) => r.test(path));
     let res;
     try { res = await fetch(path, init); }
-    catch { throw new OfflineError("Can't reach Life OS. Check Tailscale is connected on this phone and Life OS is running on the computer."); }
-    if (res.status === 401 && !opts.signingIn) throw new AuthError("Please sign in");
+    catch {
+      const copy = keep && offlineCopy.load(path);
+      if (copy) { offlineAt = copy.at; showOutbox(); return copy.data; }
+      throw new OfflineError("Can't reach Life OS. Check Tailscale is connected on this phone and Life OS is running on the computer.");
+    }
+    if (offlineAt) { offlineAt = 0; showOutbox(); }
+    if (res.status === 401 && !opts.signingIn) { offlineCopy.clear(); throw new AuthError("Please sign in"); }
     let data = null;
     try { data = await res.json(); } catch { /* not json */ }
     if (!res.ok) {
       const d = data && data.detail;
       throw new Error(typeof d === "string" ? d : d ? "Something in that form isn't right. Check it and try again." : `Something went wrong (${res.status}).`);
     }
+    if (keep) offlineCopy.save(path, data);
     return data;
   }
   async function busy(button, fn) {
@@ -97,14 +128,38 @@
   function showOutbox() {
     const n = outbox.all().length, b = $("#outbox-banner");
     if (!b) return;
-    b.hidden = n === 0;
-    b.textContent = n ? `Offline: ${n} change${n === 1 ? "" : "s"} saved on this phone. They'll go through when Life OS is reachable.` : "";
+    const parts = [];
+    if (offlineAt) {
+      const d = new Date(offlineAt), time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+      const when = d.toDateString() === new Date().toDateString() ? `at ${time}`
+        : `on ${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} at ${time}`;
+      parts.push(`Offline: showing what Life OS last sent ${when}.`);
+    }
+    if (n) parts.push(`${offlineAt ? "" : "Offline: "}${n} change${n === 1 ? "" : "s"} saved on this phone. They'll go through when Life OS is reachable.`);
+    else if (offlineAt) parts.push("Anything you tick or add now is kept on this phone and sent when Life OS is back.");
+    b.hidden = !parts.length;
+    b.textContent = parts.join(" ");
   }
+  // To-dos ticked while offline stay hidden on the saved copy until the tick has gone through.
+  const doneOffline = () => new Set(outbox.all().filter((i) => /\/complete/.test(i.path)).map((i) => i.body && i.body.task_id));
+  const ticked = (id) => pendingDone.has(id) || doneOffline().has(id);
+  // Back in touch? Checked every 30 seconds while offline (and when the app comes back to the front), because
+  // reconnecting to Tailscale or waking the computer doesn't fire the browser's "online" event.
+  async function checkBack() {
+    if (!offlineAt && !outbox.all().length) return;
+    try { const r = await fetch("/health", { cache: "no-store" }); if (!r.ok) return; } catch { return; }
+    const was = offlineAt;
+    offlineAt = 0; showOutbox();
+    const sent = await flushOutbox();
+    if (was && state.me && !sent) { toast("Back in touch with Life OS"); route(); }
+  }
+  setInterval(checkBack, 30000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkBack(); });
   let flushing = false;
   async function flushOutbox() {
-    if (flushing) return;
+    if (flushing) return 0;
     let items = outbox.all();
-    if (!items.length) return;
+    if (!items.length) return 0;
     flushing = true;
     let sent = 0;
     try {
@@ -122,6 +177,7 @@
       toast(`Back online: ${sent} saved change${sent === 1 ? "" : "s"} sent`);
       if (state.me) route();
     }
+    return sent;
   }
   window.addEventListener("online", flushOutbox);
 
@@ -276,6 +332,7 @@
       try {
         await api("/api/login", { method: "POST", body: { key, person: chosenPerson }, signingIn: true });
       } catch (e) { err.textContent = e.message; $("#login-key").focus(); return; }
+      offlineCopy.clear();
       prefs.set("person", chosenPerson);
       $("#login-key").value = "";
       await boot();
@@ -332,7 +389,7 @@
       : el("a", { href: "#tasks", text: "No dinner planned tonight. Plan this week's dinners" }));
 
     // Next up: the few jobs worth doing next, each with its main action
-    const nu = (data.next_up || []).filter((n) => !pendingDone.has(n.id));
+    const nu = (data.next_up || []).filter((n) => !ticked(n.id));
     $("#nextup-block").hidden = nu.length === 0;
     $("#nextup-list").replaceChildren(...nu.map((n) => {
       const li = el("li", { class: `nextup p${n.priority}`, "data-id": n.id });
@@ -396,7 +453,7 @@
       : [el("li", { class: "empty", text: "Nothing in the calendar today." })]));
 
     // anything else due (Next up already shows the top few)
-    const dueTasks = data.tasks.filter((t) => !pendingDone.has(t.id));
+    const dueTasks = data.tasks.filter((t) => !ticked(t.id));
     $("#due-title").textContent = nu.length ? "Also due" : "Due today";
     $("#due-block").hidden = !dueTasks.length && nu.length > 0;
     $("#due-list").replaceChildren(...(dueTasks.length ? dueTasks.map((t) => todoItem(t, loadToday))
@@ -913,7 +970,7 @@
     sel.value = opts.some(([v]) => v === state.todoFilter) ? state.todoFilter : "all";
   }
   function passes(t) {
-    if (pendingDone.has(t.id)) return false;
+    if (ticked(t.id)) return false;
     const q = (state.todoSearch || "").trim().toLowerCase();
     if (q && !q.split(/\s+/).every((w) => [t.title, t.next_action, t.category, t.project].join(" ").toLowerCase().includes(w))) return false;
     const f = state.todoFilter;
@@ -927,7 +984,7 @@
   function renderTodos(data) {
     const groups = $("#todo-groups");
     const items = state.todos.filter(passes);
-    const filtered = items.length !== state.todos.filter((t) => !pendingDone.has(t.id)).length;
+    const filtered = items.length !== state.todos.filter((t) => !ticked(t.id)).length;
     $("#todo-count").textContent = filtered ? `Showing ${items.length} of ${state.todos.length}` : "";
     if (!items.length) {
       groups.replaceChildren(el("p", { class: "empty-state", text: state.todos.length ? "Nothing matches. Try other words or Show: Everything." : "Nothing to do. Add anything above." }));
@@ -1315,7 +1372,10 @@
       : groups[0].lists.map((l) => el("option", { value: `shared|${l}`, text: l }))));
     select.value = `${data.owner}|${data.list}`;
     $("#list-heading").textContent = `Items in ${data.list}`;
-    ul.replaceChildren(...(data.tasks.length ? data.tasks.map((t) => taskItem(t, data.list, loadLists))
+    const waiting = outbox.all().filter((i) => i.path.startsWith("/api/tasks?") && i.body && i.body.list_name === data.list);
+    const shown = data.tasks.filter((t) => !ticked(t.id));
+    ul.replaceChildren(...waiting.map((i) => el("li", { class: "meta", text: `${i.body.title} (saved on this phone, waiting to send)` })),
+      ...(shown.length || waiting.length ? shown.map((t) => taskItem(t, data.list, loadLists))
       : [el("li", { class: "empty", text: `${data.list} is empty.` })]));
     state.currentList = data.list; state.listOwner = data.owner;
     loadShopOrder();
@@ -1867,7 +1927,16 @@
     const title = $("#task-title").value.trim();
     if (!title) { toast("Type what to add first.", true); $("#task-title").focus(); return; }
     busy(ev.submitter, async () => {
-      const r = await api(`/api/tasks?owner=${state.listOwner}`, { method: "POST", body: { list_name: state.currentList, title, due: $("#task-due").value || null } });
+      const path = `/api/tasks?owner=${state.listOwner}`, body = { list_name: state.currentList, title, due: $("#task-due").value || null };
+      let r;
+      try { r = await api(path, { method: "POST", body }); }
+      catch (e) {
+        if (!(e instanceof OfflineError)) throw e;
+        outbox.add(path, body, title);
+        $("#task-title").value = ""; $("#task-due").value = "";
+        toast(`Saved offline: ${title} will be added to ${state.currentList} when you're back online`);
+        loadLists(); return;
+      }
       $("#task-title").value = ""; $("#task-due").value = "";
       toast(r.note || `Added ${title} to ${state.currentList}`);
       $("#task-title").focus();
@@ -2633,6 +2702,7 @@
   });
   $("#logout-btn").addEventListener("click", async () => {
     try { await api("/api/logout", { method: "POST" }); } catch { /* ignore */ }
+    offlineCopy.clear();
     showLogin(); toast("Signed out");
   });
 

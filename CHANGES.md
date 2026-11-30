@@ -1,5 +1,18 @@
 # What's new
 
+## 0.21.0
+**Works for a while with no signal.** If your phone can't reach Life OS (the computer's asleep, or Tailscale is off),
+the app still opens and shows the last Today, to-dos, lists and dinners it was sent, with a note saying when. Ticks
+and new to-dos are kept on the phone and go through by themselves once Life OS is back (it checks every 30 seconds).
+The copy stays on that phone only, and signing out clears it.
+**A spreadsheet copy in Google Drive** (Settings > Backups > Make the spreadsheet): a Google Sheet with a tab for
+each kind of thing Life OS keeps (renewals, bills, chores done, dinners, contacts, projects, tradespeople, things
+bought, trips, gift memory, work hours and more), brought up to date every hour when something changes, so it's
+readable even when the computer is off. Life OS can only reach the files it makes in your Drive, nothing else. The
+documents list, home contents, boxes, freezer, Wi-Fi password and babysitter sheet are never put in it. It needs
+each of you to press Connect again in Settings > Google accounts (and tick Google Drive) and the Google Sheets API
+switched on in Google Cloud.
+
 ## 0.20.0
 Getting things in faster. **Brain dump** (Today, or "Lots to add?" in Add): type or paste a long ramble and Life OS
 splits it into to-dos, shopping and calendar dates for you to check before anything's saved. **Snap a letter**: a

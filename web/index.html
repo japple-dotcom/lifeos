@@ -1106,6 +1106,15 @@
           <button type="submit" class="btn btn-secondary btn-block">Save</button>
         </form>
         <button type="button" class="btn btn-primary btn-block" id="backup-now">Back up now</button>
+        <div class="stack" id="gsheet-copy">
+          <h3 id="gsheet-title">Spreadsheet copy in Google Drive</h3>
+          <p class="hint">A copy of what Life OS keeps (renewals, bills, chores, dinners, contacts, projects, work hours and more) as a Google Sheet, brought up to date every hour when something changes. You can read it on any phone, even when this computer is off. Editing it changes nothing in Life OS. The documents list, home contents, boxes, freezer, Wi-Fi password and babysitter sheet are never put in it.</p>
+          <p id="gsheet-status" role="status" aria-live="polite"></p>
+          <a id="gsheet-open" class="btn btn-secondary btn-block" target="_blank" rel="noopener" hidden>Open the spreadsheet</a>
+          <button type="button" class="btn btn-primary btn-block" id="gsheet-on">Make the spreadsheet</button>
+          <button type="button" class="btn btn-secondary btn-block" id="gsheet-now" hidden>Update the spreadsheet now</button>
+          <button type="button" class="btn btn-secondary btn-block" id="gsheet-off" hidden>Stop updating the spreadsheet</button>
+        </div>
         <details>
           <summary>Restore from a backup</summary>
           <form id="restore-form" class="stack" novalidate>

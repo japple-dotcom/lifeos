@@ -1,0 +1,160 @@
+"""v0.21: the spreadsheet copy in Google Drive (what goes in, what never does, written as plain values)."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from test_v016_features import client_for, household_svc  # noqa: E402
+
+from lifeos import sheetcopy, workhours  # noqa: E402
+from lifeos.integrations.google import DRIVE_FILE_SCOPE, Google  # noqa: E402
+
+
+def seed(svc):
+    household_svc(svc)
+    svc.store.add_renewal("Car insurance", "2027-03-01", notes="Admiral")
+    svc.store.log_chore("Empty the dishwasher", "Ava")
+    svc.store.set_note("boiler", "Worcester Bosch, serviced in May")
+    svc.store.set_note("alarm code", "1234")
+    svc.store.put("bill", "octopus", {"provider": "Octopus Energy", "amount": 126.0, "account_password": "hunter2"})
+    svc.store.put("manual", "stopcock", {"title": "Stopcock", "details": "Under the sink", "private": False})
+    svc.store.put("manual", "safe", {"title": "Safe", "details": "Behind the picture", "private": True})
+    svc.store.put("document", "passport", {"name": "Passports", "where": "Filing box"})
+    svc.store.put("item", "tv", {"name": "TV", "value": 900})
+    svc.store.put("box", "xmas", {"name": "Christmas lights", "where": "Loft"})
+    svc.store.put("freezer", "chilli", {"name": "Chilli", "portions": 2})
+    svc.store.put("sitter", "sheet", {"address": "1 High St", "wifi": "secret"})
+    svc.store.put("parcel", "p1", {"what": "=HYPERLINK(\"http://evil\")", "status": "due"})
+    workhours.save(svc, "me", {"mon": [["08:30", "17:30"]]})
+    return svc
+
+
+def all_text(tabs):
+    return "\n".join(str(c) for rows in tabs.values() for r in rows for c in r)
+
+
+def test_what_goes_in_the_copy_and_what_never_does(svc):
+    tabs = sheetcopy.tabs(seed(svc))
+    for t in ("Renewals", "Chores done", "Bills", "Home manual", "Parcels", "Work hours", "Saved facts"):
+        assert t in tabs, t
+    text = all_text(tabs)
+    assert "Car insurance" in text and "Octopus Energy" in text and "Stopcock" in text and "Mon 08:30-17:30" in text
+    assert "Worcester Bosch" in text
+    for never in ("Passports", "TV", "Christmas lights", "Chilli", "1 High St", "Behind the picture", "hunter2", "1234"):
+        assert never not in text, never
+    assert tabs["Bills"][0][:3] == ["Id", "At", "Updated at"] and "Account password" not in tabs["Bills"][0]
+    assert "=HYPERLINK" in text  # kept as plain text: the sheet is written RAW (see the next test)
+
+
+class Call:
+    def __init__(self, log, name, kw, result=None):
+        self.log, self.name, self.kw, self.result = log, name, kw, result
+
+    def execute(self):
+        self.log.append((self.name, self.kw))
+        return self.result() if callable(self.result) else (self.result or {})
+
+
+class FakeSheets:
+    def __init__(self, tabs=()):
+        self.log, self.tabs = [], {t: {"sheetId": i, "title": t, "gridProperties": {"rowCount": 1000, "columnCount": 26}}
+                                    for i, t in enumerate(tabs)}
+
+    def spreadsheets(self):
+        return self
+
+    def values(self):
+        return self
+
+    def create(self, body, fields):
+        return Call(self.log, "create", body, {"spreadsheetId": "S1", "spreadsheetUrl": "https://docs.google.com/spreadsheets/d/S1"})
+
+    def get(self, spreadsheetId, fields):
+        return Call(self.log, "get", {"id": spreadsheetId},
+                    lambda: {"sheets": [{"properties": p} for p in self.tabs.values()]})
+
+    def batchUpdate(self, spreadsheetId, body):
+        return Call(self.log, "values.batchUpdate" if "data" in body else "batchUpdate", body)
+
+    def batchClear(self, spreadsheetId, body):
+        return Call(self.log, "batchClear", body)
+
+
+def test_google_writes_plain_values_adds_and_grows_tabs():
+    fake = FakeSheets(tabs=["About", "Bills"])
+    g = Google("", services={"tasks": None, "calendar": None, "gmail": None, "sheets": fake})
+    assert g.has_sheets() and g.sheet_create("Life OS copy")["id"] == "S1"
+    rows = [["Id", "What"]] + [[str(i), "=1+1"] for i in range(1200)]
+    g.sheet_write("S1", {"About": [["Life OS copy", ""]], "Bills": rows, "Kids' routines": [["Child"], ["Ava"]]})
+    calls = dict(fake.log[1:])
+    reqs = calls["batchUpdate"]["requests"]
+    added = [r["addSheet"]["properties"] for r in reqs if "addSheet" in r]
+    assert added == [{"title": "Kids' routines", "gridProperties": {"rowCount": 100, "columnCount": 10, "frozenRowCount": 1}}]
+    grown = [r["updateSheetProperties"]["properties"] for r in reqs if "updateSheetProperties" in r]
+    assert grown == [{"sheetId": 1, "gridProperties": {"rowCount": 1221, "columnCount": 26}}]
+    assert calls["batchClear"]["ranges"] == ["'About'", "'Bills'", "'Kids'' routines'"]
+    body = calls["values.batchUpdate"]
+    assert body["valueInputOption"] == "RAW"  # "=1+1" stays text, never a formula
+    assert [d["range"] for d in body["data"]] == ["'About'!A1", "'Bills'!A1", "'Kids'' routines'!A1"]
+    assert not Google("", services={"tasks": None, "calendar": None, "gmail": None}).has_sheets()
+    assert DRIVE_FILE_SCOPE.endswith("/drive.file")  # only the files Life OS makes, never the rest of the Drive
+
+
+def test_made_once_updated_when_something_changes_and_made_again_if_deleted(svc):
+    seed(svc)
+    me = svc.google.get("me")
+    assert sheetcopy.status(svc)["on"] is False
+    r = sheetcopy.turn(svc, True)
+    assert r["on"] and r["name"] == "Joe" and r["url"] and not r["error"] and r["at"]
+    (sid, sheet), = me.sheets.items()
+    assert sheet["title"] == "Life OS copy" and list(sheet["tabs"])[0] == "About"
+    assert "Car insurance" in all_text(sheet["tabs"])
+    sheet["tabs"].clear()
+    sheetcopy.run(svc)
+    assert sheet["tabs"] == {}  # nothing changed: not written again
+    svc.store.add_renewal("TV licence", "2027-06-30")
+    sheetcopy.hourly(svc)
+    assert "TV licence" in all_text(sheet["tabs"])
+    me.sheets.clear()  # deleted in Google Drive
+    sheetcopy.run(svc, force=True)
+    assert len(me.sheets) == 1 and "TV licence" in all_text(next(iter(me.sheets.values()))["tabs"])
+    sheetcopy.turn(svc, False)
+    svc.store.add_renewal("Boiler service", "2027-05-01")
+    sheetcopy.hourly(svc)
+    assert "Boiler service" not in all_text(next(iter(me.sheets.values()))["tabs"])
+
+
+def test_without_permission_it_says_what_to_do(svc):
+    seed(svc)
+    for g in svc.google.people.values():
+        g.has_sheets = False
+    r = sheetcopy.turn(svc, True)
+    assert r["on"] and not r["can"] and "tick the Google Drive box" in r["error"] and "Google Sheets API" in r["error"]
+
+    def broken(*a, **k):
+        raise RuntimeError("<HttpError 403 when requesting https://sheets.googleapis.com/v4/spreadsheets returned "
+                           "\"Google Sheets API has not been used in project 686327691400 before or it is disabled.\". "
+                           "Details: accessNotConfigured>")
+    svc.google.people["wife"].has_sheets = True
+    svc.google.people["wife"].sheet_create = broken
+    r = sheetcopy.run(svc, force=True)
+    assert r["name"] == "Sue" and "apis/library/sheets.googleapis.com?project=686327691400" in r["error"]
+
+
+def test_spreadsheet_routes(svc):
+    from fastapi.testclient import TestClient
+
+    from lifeos.app import create_app
+    seed(svc)
+    c = client_for(svc)
+    assert c.get("/api/sheet-copy").json()["can"] is True
+    r = c.post("/api/sheet-copy", json={"on": True}).json()
+    assert r["on"] and r["name"] == "Joe"
+    assert c.post("/api/sheet-copy").json()["at"]  # update now, no body
+    assert c.post("/api/sheet-copy", json={"on": False}).json()["on"] is False
+    tab = TestClient(create_app(svc, run_scheduler=False))
+    assert tab.post("/api/login", json={"key": "test-key", "person": "kids"}).status_code == 200
+    assert tab.get("/api/sheet-copy").status_code == 401

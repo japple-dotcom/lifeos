@@ -16,8 +16,13 @@ DEFAULT_LIST = "@default"  # each person's main Google Tasks list ("My Tasks"); 
 TASKS_SCOPE = "https://www.googleapis.com/auth/tasks"
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar"
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify"  # read, label, draft; sending still needs approval
-BASE_SCOPES = [TASKS_SCOPE, CALENDAR_SCOPE]
+DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"  # only files Life OS makes: the spreadsheet copy
+BASE_SCOPES = [TASKS_SCOPE, CALENDAR_SCOPE, DRIVE_FILE_SCOPE]
 SCOPES = BASE_SCOPES + [GMAIL_SCOPE]  # everything; each person chooses whether to include Gmail
+
+
+def _a1(title: str) -> str:
+    return "'" + title.replace("'", "''") + "'"
 
 
 def load_credentials(token_file: str):
@@ -46,11 +51,50 @@ class Google:
                 "calendar": build("calendar", "v3", credentials=creds, cache_discovery=False),
                 "gmail": build("gmail", "v1", credentials=creds, cache_discovery=False)
                 if GMAIL_SCOPE in granted else None,
+                "sheets": build("sheets", "v4", credentials=creds, cache_discovery=False)
+                if DRIVE_FILE_SCOPE in granted else None,
             }
         self.tasks_api = services["tasks"]
         self.cal_api = services["calendar"]
         self.gmail_api = services.get("gmail")
+        self.sheets_api = services.get("sheets")
         self._list_ids: dict[str, str] = {}
+
+    # ---------- Sheets: the spreadsheet copy (drive.file reaches only the files Life OS made) ----------
+    def has_sheets(self) -> bool:
+        return self.sheets_api is not None
+
+    def sheet_create(self, title: str) -> dict:
+        body = {"properties": {"title": title, "locale": "en_GB", "timeZone": "Europe/London"},
+                "sheets": [{"properties": {"title": "About", "gridProperties": {"frozenRowCount": 1}}}]}
+        r = self.sheets_api.spreadsheets().create(body=body, fields="spreadsheetId,spreadsheetUrl").execute()
+        return {"id": r["spreadsheetId"], "url": r["spreadsheetUrl"]}
+
+    def sheet_write(self, sheet_id: str, tabs: dict[str, list[list]]) -> None:
+        """Each tab replaced by its rows (the first row is the header, frozen); tabs are added and grown as needed.
+        Values go in as typed (RAW), so text starting with = is never taken for a formula."""
+        api = self.sheets_api.spreadsheets()
+        meta = api.get(spreadsheetId=sheet_id, fields="sheets.properties(sheetId,title,gridProperties)").execute()
+        have = {sh["properties"]["title"]: sh["properties"] for sh in meta.get("sheets", [])}
+        requests = []
+        for title, rows in tabs.items():
+            need_rows, need_cols = max(len(rows) + 20, 100), max(max((len(r) for r in rows), default=1), 10)
+            props = have.get(title)
+            if props is None:
+                requests.append({"addSheet": {"properties": {"title": title, "gridProperties": {
+                    "rowCount": need_rows, "columnCount": need_cols, "frozenRowCount": 1}}}})
+                continue
+            grid = props.get("gridProperties", {})
+            if grid.get("rowCount", 0) < len(rows) or grid.get("columnCount", 0) < need_cols:
+                requests.append({"updateSheetProperties": {"properties": {"sheetId": props["sheetId"], "gridProperties": {
+                    "rowCount": max(grid.get("rowCount", 0), need_rows), "columnCount": max(grid.get("columnCount", 0), need_cols)}},
+                    "fields": "gridProperties(rowCount,columnCount)"}})
+        if requests:
+            api.batchUpdate(spreadsheetId=sheet_id, body={"requests": requests}).execute()
+        api.values().batchClear(spreadsheetId=sheet_id, body={"ranges": [_a1(t) for t in tabs]}).execute()
+        data = [{"range": f"{_a1(t)}!A1", "values": rows} for t, rows in tabs.items() if rows]
+        if data:
+            api.values().batchUpdate(spreadsheetId=sheet_id, body={"valueInputOption": "RAW", "data": data}).execute()
 
     # ---------- Tasks ----------
     def _list_id(self, name: str) -> str:

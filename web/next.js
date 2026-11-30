@@ -268,7 +268,31 @@
   }
 
   // ---------- Settings ----------
-  function settings() { loadTomorrow(); loadWorkHours(); }
+  function settings() { loadTomorrow(); loadWorkHours(); loadSheet(); }
+
+  // ---------- the spreadsheet copy in Google Drive (Settings > Backups) ----------
+  async function loadSheet(r) {
+    r = r || await quiet(api("/api/sheet-copy"));
+    if (!r) return;
+    $("#gsheet-open").hidden = !(r.on && r.url);
+    if (r.url) $("#gsheet-open").href = r.url;
+    $("#gsheet-on").hidden = r.on;
+    $("#gsheet-now").hidden = !r.on;
+    $("#gsheet-off").hidden = !r.on;
+    $("#gsheet-status").textContent = r.error
+      ? r.error
+      : r.on ? `In ${r.name}'s Google Drive, called "Life OS copy". Last brought up to date ${r.at || "not yet"}.`
+        : r.can ? `It will go in ${r.name}'s Google Drive.`
+          : "First, Life OS needs permission to make one file in a Google Drive (it can't see anything else there): in Google accounts on this page, press Connect again for yourself and tick the Google Drive box. And in Google Cloud, switch on the Google Sheets API.";
+  }
+  const sheetSet = (body, done) => (ev) => busy(ev.currentTarget, async () => {
+    const r = await api("/api/sheet-copy", { method: "POST", body });
+    loadSheet(r);
+    toast(r.error ? "The spreadsheet couldn't be updated: see Backups" : done(r));
+  });
+  $("#gsheet-on").addEventListener("click", sheetSet({ on: true }, (r) => `Spreadsheet made in ${r.name}'s Google Drive`));
+  $("#gsheet-now").addEventListener("click", sheetSet({}, () => "Spreadsheet brought up to date"));
+  $("#gsheet-off").addEventListener("click", sheetSet({ on: false }, () => "The spreadsheet won't be updated any more (it's still in Drive)"));
 
   // ---------- work hours (each grown-up's; busy whenever Life OS looks for a free time) ----------
   const DAY_NAMES = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };

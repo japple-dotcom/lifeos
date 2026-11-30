@@ -240,7 +240,11 @@ choose it under **Install an update file**.
 
 ## If something isn't working
 
-- **"Can't reach Life OS"**: check Tailscale is switched on, then try again.
+- **"Can't reach Life OS"**: check Tailscale is switched on, then try again. Until then the app shows what it had
+  last (a yellow bar says when), and anything you tick or add waits on your phone and goes through by itself.
+- **Want to look something up while the Mac's off?** Settings → Backups → **Make the spreadsheet** once, then open
+  "Life OS copy" in Google Sheets on any phone. (Each of us presses Connect again in Settings → Google accounts
+  first and ticks Google Drive.)
 - **Google things missing**: Settings → Google accounts → Reconnect.
 - **Google says "access blocked" or "hasn't completed verification"**: in Google Cloud → Google Auth Platform →
   Audience → Test users, add your Gmail address, then Connect again.
@@ -255,5 +259,7 @@ choose it under **Install an update file**.
 
 ## Privacy
 
-Everything runs on our own machine at home. Your phone only reaches it privately through Tailscale. Your Google
+Everything runs on our own machine at home. Your phone only reaches it privately through Tailscale. The spreadsheet
+copy, if we turn it on, is in our own Google Drive and leaves out documents, home contents, boxes, the freezer and
+the Wi-Fi password. Your Google
 password is never seen by Life OS. Work and patient information is never connected to it.

@@ -116,8 +116,10 @@ and **Refresh** on Today always fetches the latest.
   Copy button) and who's connected.
 - **Share into Life OS** from any app: in Chrome, Gmail, WhatsApp or Photos tap **Share → Life OS**. Add opens with
   the text and link filled in. Long-press the Life OS icon for an **Add a job** shortcut.
-- **No signal?** Jobs you add and things you tick are kept on the phone (a yellow bar says how many) and go
-  through as soon as Life OS can be reached again.
+- **No signal, or the computer's asleep?** The app still opens and shows the last Today, to-dos, lists and dinners it
+  was sent (a yellow bar says when). Jobs you add and things you tick are kept on the phone and go through by
+  themselves as soon as Life OS can be reached again (it checks every 30 seconds). That copy stays on the phone, for
+  grown-ups only, and signing out clears it.
 
 ### Predictions: what you'll need before you need it
 
@@ -315,6 +317,17 @@ computer**: without it a backup can't be opened. Each copy is opened again strai
 database inside checked; the last 14 are kept. If a night fails (the USB stick isn't plugged in) you get one
 notification. **Restore from a backup** checks the file and puts it in place at the next start; what was there
 before is kept in a `before-restore-...` folder.
+
+**Spreadsheet copy in Google Drive** (same card, **Make the spreadsheet**): a Google Sheet called "Life OS copy" in
+one grown-up's Drive, with a tab for each kind of thing Life OS keeps (renewals, bills, chores done, dinners, to-do
+details, projects, contacts, tradespeople, things bought and done, trips, gift memory, work hours, kids' routines...).
+It's brought up to date every hour when something has changed, so you can read it from any phone even when this
+computer is off; editing it changes nothing in Life OS (putting Life OS back is the encrypted backup's job). Values
+go in as plain text, never as formulas. Never in it: the documents list, home contents, boxes, the freezer, the Wi-Fi
+password, the babysitter sheet, private home-manual entries, attachments, chats, keys, and any field called a
+password, PIN or code. It needs the Google Drive box ticked when connecting a Google account (Life OS asks for
+"only the files this app makes", so it can't see anything else in the Drive; accounts connected before 0.21 press
+Connect again) and the **Google Sheets API** switched on in your Google Cloud project.
 
 ### Kids' chores on the kitchen tablet
 

@@ -284,6 +284,21 @@ class Store:
         except sqlite3.IntegrityError:
             return False
 
+    # ---------- for the spreadsheet copy (sheetcopy.py) ----------
+    COPY_TABLES = ("chore_log", "renewals", "meals", "task_meta", "projects", "home_details", "contacts",
+                   "trade_requests", "activity", "products", "notes")
+
+    def table_rows(self, table: str) -> tuple[list[str], list[tuple]]:
+        """Every row of one of COPY_TABLES (the column names, then the rows), oldest first."""
+        if table not in self.COPY_TABLES:
+            raise ValueError(f"not a table for the copy: {table}")
+        with self._lock:
+            cur = self._db.execute(f"SELECT * FROM {table} ORDER BY rowid")  # noqa: S608 - name from the fixed list
+            return [d[0] for d in cur.description], [tuple(r) for r in cur.fetchall()]
+
+    def record_kinds(self) -> list[str]:
+        return [r["kind"] for r in self._exec("SELECT DISTINCT kind FROM records ORDER BY kind").fetchall()]
+
     def get(self, kind: str, rid: str) -> dict | None:
         r = self._exec("SELECT id, data, at, updated_at FROM records WHERE kind=? AND id=?", (kind, str(rid))).fetchone()
         return {**json.loads(r["data"]), "id": r["id"], "at": r["at"], "updated_at": r["updated_at"]} if r else None

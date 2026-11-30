@@ -91,6 +91,20 @@ class DemoGoogle:
     def delete_event(self, event_id, calendar_id=None):
         self._events = [e for e in self._events if e.get("id") != event_id]
 
+    # The spreadsheet copy: kept in memory here (a real one is a Google Sheet in that person's Drive)
+    has_sheets = True
+
+    def sheet_create(self, title):
+        self.sheets = getattr(self, "sheets", {})
+        sid = f"sample-sheet-{len(self.sheets) + 1}"
+        self.sheets[sid] = {"title": title, "tabs": {}}
+        return {"id": sid, "url": "https://docs.google.com/spreadsheets/"}
+
+    def sheet_write(self, sheet_id, tabs):
+        if sheet_id not in getattr(self, "sheets", {}):
+            raise RuntimeError("404 Requested entity was not found.")
+        self.sheets[sheet_id]["tabs"] = {**self.sheets[sheet_id]["tabs"], **tabs}
+
     def relabel(self, ids, add=(), remove=()):
         self.relabelled = getattr(self, "relabelled", []) + list(ids)
         return len(ids)

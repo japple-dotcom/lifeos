@@ -150,7 +150,12 @@ lifeos/                 the service
   inventory.py          Home contents (records "item"), cover vs total warnings, CSV with formula-safe cells
   documents.py          Where documents are kept (records "document"), expiry -> renewal, refuses document numbers,
                         where_is() for the search box and the speakers
-  routes20.py           Thin routes for the v0.20 features, added from create_app (routines tick takes the KIDS role)
+  routes20.py           Thin routes for the v0.20 features, added from create_app (routines tick takes the KIDS role);
+                        also /api/sheet-copy (v0.21)
+  sheetcopy.py          v0.21: "Life OS copy" Google Sheet (drive.file scope, Sheets API, values RAW) in one adult's Drive:
+                        tabs() from store.table_rows (COPY_TABLES) + records by kind, hourly when the hash changes;
+                        PRIVATE_KINDS (document, item, box, freezer, file, sitter, livetest), private manual entries
+                        and fields named password/pin/code/token/secret/wifi never go in. A read-only copy, not restore
   googlesetup.py        Settings > Check the Google set-up: client file type/secret, address, per-account probe of
                         Tasks/Calendar/Gmail (accessNotConfigured -> enable link with the project number from the client ID)
   braindump.py          Ramble -> items (save_items forced tool, rules fallback: lines, ;, commas, "we need ..."),
@@ -266,4 +271,10 @@ Releasing: bump `__version__`, add a CHANGES.md section, tag `vX.Y.Z` and push (
 - "This computer" means `localonly.is_local` (quit, phone access setup, the key page), never the client address
   alone. Documents and the contents list never go to the assistant or Google; document numbers are refused.
   Meter readings to suppliers are Gmail drafts only. Christmas and garden never buy anything.
+- Offline (v0.21): app.js keeps the last /api/me, today, todos, tasks?... and meals responses in localStorage
+  (`lifeos.offline:`) on an adult's phone, shows them with a dated banner when Life OS can't be reached, hides ticks
+  queued in the outbox, and checks /health every 30 s (and on returning to the app) to flush the outbox. Signing out
+  or a 401 clears it. Kids' tablet and wall display keep nothing.
+- The spreadsheet copy never holds what never goes to Google (documents, contents, boxes, freezer, Wi-Fi, sitter
+  sheet, private manual entries, attachments, chats, secrets). Google scope for it is drive.file only.
 - Never commit `.env`, `secrets/`, `data/` or `versions/`. Never connect clinic, patient or work data.

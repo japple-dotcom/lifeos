@@ -61,7 +61,7 @@ def explain(e: Exception, provider: str = "") -> str:
 
 # ---------- Google's errors, in plain English ----------
 _APIS = {"tasks": ("Google Tasks", "tasks.googleapis.com"), "calendar": ("Google Calendar", "calendar-json.googleapis.com"),
-         "gmail": ("Gmail", "gmail.googleapis.com")}
+         "gmail": ("Gmail", "gmail.googleapis.com"), "sheets": ("Google Sheets", "sheets.googleapis.com")}
 
 
 def explain_google(e: Exception) -> str:
@@ -79,7 +79,7 @@ def explain_google(e: Exception) -> str:
         link = (f"https://console.cloud.google.com/apis/library/{api}" + (f"?project={project}" if project else "")) \
             if api else "https://console.cloud.google.com/apis/library"
         return (f"{name} API is switched off in your Google Cloud project. Open {link}, click Enable, wait a couple "
-                f"of minutes and try again (Google Tasks, Google Calendar and Gmail all need to be on).")
+                f"of minutes and try again (Google Tasks, Google Calendar and Gmail all need to be on, and Google Sheets for the spreadsheet copy).")
     if "invalid_grant" in low or "token has been expired or revoked" in low:
         return "The Google sign-in has expired. Reconnect in Settings, Google accounts."
     if "insufficient" in low and "scope" in low:

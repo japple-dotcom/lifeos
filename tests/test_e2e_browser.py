@@ -425,6 +425,57 @@ def test_installable_and_opens_offline(base_url, browser):
     ctx.close()
 
 
+def test_offline_copy_when_life_os_cant_be_reached(base_url, browser):
+    """The computer asleep or Tailscale off: the app still opens on the last Today, to-dos and lists it was sent;
+    ticks and adds wait on the phone and go through once Life OS is back; signing out clears the copy."""
+    url, svc = base_url
+    ctx, page = _phone(browser)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _sign_in(page, url, "Sue")
+    page.get_by_role("link", name="To-do").click()
+    page.get_by_role("button", name="Lists", exact=True).click()
+    first = page.locator("#task-list .done-btn").first
+    first.wait_for()
+    item = first.get_attribute("aria-label").removeprefix("Mark done: ")
+    # Life OS can't be reached (nothing under /api, no /health), but the app's own files are on the phone
+    page.route("**/api/**", lambda route: route.abort())
+    page.route("**/health", lambda route: route.abort())
+    page.goto(f"{url}/app/#today")
+    page.reload()
+    page.get_by_role("heading", level=1).filter(has_text="Sue").wait_for()  # Today, as last sent
+    page.locator("#outbox-banner").filter(has_text="Offline: showing what Life OS last sent at").wait_for()
+    page.get_by_role("link", name="To-do").click()
+    page.get_by_role("button", name="Lists", exact=True).click()
+    page.get_by_role("button", name=f"Mark done: {item}", exact=True).click()
+    page.locator("#toast").filter(has_text=f"Saved offline: {item}").wait_for()
+    page.get_by_label("Add to this list").fill("Bin bags")
+    page.get_by_role("button", name="Add", exact=True).click()
+    page.locator("#toast").filter(has_text="Saved offline: Bin bags").wait_for()
+    page.get_by_text("Bin bags (saved on this phone, waiting to send)").wait_for()
+    page.locator("#outbox-banner").filter(has_text="2 changes saved on this phone").wait_for()
+    # Still offline after closing and opening the app: the tick stays done, the add stays waiting
+    page.reload()
+    page.get_by_role("link", name="To-do").click()
+    page.get_by_role("button", name="Lists", exact=True).click()
+    page.get_by_text("Bin bags (saved on this phone, waiting to send)").wait_for()
+    assert page.get_by_role("button", name=f"Mark done: {item}", exact=True).count() == 0
+    # Back: both go through without anyone pressing anything
+    page.unroute("**/api/**")
+    page.unroute("**/health")
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.locator("#toast").filter(has_text="2 saved changes sent").wait_for()
+    page.locator("#outbox-banner").wait_for(state="hidden")
+    assert any(t["title"] == "Bin bags" for g in svc.google.people.values() for t in g.tasks)
+    # Signing out clears the copy on the phone
+    page.get_by_role("link", name="Settings").click()
+    page.get_by_role("button", name="Sign out").click()
+    page.get_by_role("button", name="Sign in").wait_for()
+    assert page.evaluate("Object.keys(localStorage).filter((k) => k.startsWith('lifeos.offline:')).length") == 0
+    assert errors == []
+    ctx.close()
+
+
 def test_kitchen_display(base_url, browser):
     url, _ = base_url
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-GB")
