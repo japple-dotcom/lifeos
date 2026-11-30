@@ -78,6 +78,36 @@ class ClaudeProvider:
         return STOPPED
 
 
+def gemini_schema(schema: dict) -> tuple[dict | None, tuple[str, ...]]:
+    """A tool's input schema in the shape Gemini copes with best: a tool with no inputs gets no parameters at all,
+    an open-ended object input (no properties of its own) becomes JSON text, and empty "required" lists go. Gemini
+    has answered such schemas with errors (400s, and 500 "internal error"s) where Claude takes them as they are.
+    Returns the schema (or None) and the names of the inputs to read back from JSON."""
+    props = dict(schema.get("properties") or {})
+    if not props:
+        return None, ()
+    as_json = []
+    for k, v in props.items():
+        if isinstance(v, dict) and v.get("type") == "object" and not v.get("properties"):
+            props[k] = {"type": "string", "description": (v.get("description", "") + " Write it as JSON text.").strip()}
+            as_json.append(k)
+    out = {"type": "object", "properties": props}
+    if schema.get("required"):
+        out["required"] = list(schema["required"])
+    return out, tuple(as_json)
+
+
+def from_gemini_args(args: dict, as_json: tuple[str, ...]) -> dict:
+    for k in as_json:
+        if isinstance(args.get(k), str):
+            try:
+                v = json.loads(args[k] or "{}")
+            except ValueError:
+                v = {}
+            args[k] = v if isinstance(v, dict) else {}
+    return args
+
+
 class GeminiProvider:
     name = "gemini"
 
@@ -99,13 +129,14 @@ class GeminiProvider:
              image: tuple[bytes, str] | None = None) -> str:
         from google.genai import types
 
+        decls, as_json = [], {}
+        for t in tools:
+            params, as_json[t["name"]] = gemini_schema(t["input_schema"])
+            decls.append(types.FunctionDeclaration(name=t["name"], description=t["description"],
+                                                   **({"parameters_json_schema": params} if params else {})))
         config = types.GenerateContentConfig(
             system_instruction=system,
-            tools=[types.Tool(function_declarations=[
-                types.FunctionDeclaration(name=t["name"], description=t["description"],
-                                          parameters_json_schema=t["input_schema"])
-                for t in tools
-            ])],
+            tools=[types.Tool(function_declarations=decls)] if decls else None,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
         contents = [types.Content(role="user" if h["role"] == "user" else "model", parts=[types.Part(text=h["text"])])
@@ -124,7 +155,7 @@ class GeminiProvider:
                 return "\n".join(p.text for p in parts if p.text and not p.thought).strip()
             responses = []
             for fc in calls:
-                out, err = on_tool(fc.name, dict(fc.args or {}))
+                out, err = on_tool(fc.name, from_gemini_args(dict(fc.args or {}), as_json.get(fc.name, ())))
                 try:
                     payload = json.loads(out)
                 except (TypeError, ValueError):

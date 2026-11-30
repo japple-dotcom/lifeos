@@ -1859,3 +1859,28 @@ def test_gemini_server_errors_are_tried_again_without_running_tools_twice(svc, m
     with pytest.raises(GeminiServerError):
         GeminiProvider(client=gem, model="m").chat("s", [], "x", lambda n, a: ("", False))
     assert gem.replies  # not asked again
+
+
+def test_gemini_gets_simple_tool_schemas(svc):
+    from lifeos.providers import gemini_schema
+    assert gemini_schema({"type": "object", "properties": {}, "required": []}) == (None, ())
+    params, as_json = gemini_schema({"type": "object", "properties": {
+        "service": {"type": "string"}, "data": {"type": "object", "description": "Extra service data."}},
+        "required": ["service"]})
+    assert as_json == ("data",) and params["properties"]["data"]["type"] == "string"
+    assert params["required"] == ["service"]
+    gem = ScriptedGemini([[g_call("call_home_service", {"service": "light.turn_on", "entity_id": "light.hall",
+                                                        "data": '{"brightness": 120}'})], [types.Part(text="On.")]])
+    seen = []
+    reply = GeminiProvider(client=gem, model="m").chat(
+        "s", [t.spec() for t in __import__("lifeos.tools", fromlist=["x"]).TOOLS], "hall light on",
+        lambda n, a: (seen.append((n, a)) or ("{}", False)))
+    assert reply == "On." and seen == [("call_home_service", {"service": "light.turn_on", "entity_id": "light.hall",
+                                                               "data": {"brightness": 120}})]
+    decls = {d.name: d for d in gem.calls[0]["config"].tools[0].function_declarations}
+    assert decls["list_renewals"].parameters_json_schema is None  # no inputs: no parameters at all
+    assert decls["call_home_service"].parameters_json_schema["properties"]["data"]["type"] == "string"
+    # The assistant check sends no tools at all.
+    gem = ScriptedGemini([[types.Part(text="OK")]])
+    assert GeminiProvider(client=gem, model="m").chat("Reply OK", [], "Say OK", lambda n, a: ("", True)) == "OK"
+    assert gem.calls[0]["config"].tools is None
