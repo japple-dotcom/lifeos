@@ -2570,6 +2570,7 @@
     $("#gemini-recent").replaceChildren(...(b.recent || []).slice(0, 5).map((r) =>
       el("li", { class: "row" }, el("span", { class: "grow", text: r.text }), el("span", { class: "meta", text: ago(r.at) }))));
     $("#gemini-run").hidden = !b.connected;
+    $("#gemini-bring").hidden = $("#gemini-bring-hint").hidden = !b.connected;
   }
   async function renderBridge() { showBridge(await api("/api/bridge")); }
 
@@ -2598,6 +2599,12 @@
     status.textContent = sub ? "On for this phone." : "Off for this phone.";
     on.hidden = !!sub; test.hidden = !sub; off.hidden = !sub;
   }
+  $("#gemini-bring").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    const b = await api("/api/bridge/bring-in", { method: "POST" });
+    showBridge(b);
+    const n = (b.filed || []).length;
+    toast(n ? `Brought in ${n} to-do${n === 1 ? "" : "s"} from Google Tasks: see To-do` : "Nothing to bring in: My Tasks has no undated to-dos");
+  }));
   $("#gemini-run").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
     const b = await api("/api/bridge/run", { method: "POST" });
     showBridge(b);

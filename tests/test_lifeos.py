@@ -1884,3 +1884,40 @@ def test_gemini_gets_simple_tool_schemas(svc):
     gem = ScriptedGemini([[types.Part(text="OK")]])
     assert GeminiProvider(client=gem, model="m").chat("Reply OK", [], "Say OK", lambda n, a: ("", True)) == "OK"
     assert gem.calls[0]["config"].tools is None
+
+
+def test_bring_in_whats_already_in_my_google_tasks(svc):
+    """v0.21: what was in My Tasks before Life OS was connected comes in with one tap (rules only, no assistant,
+    no notification per item); dated reminders and other people's lists stay where they are."""
+    from lifeos import bridge
+    _trade_svc(svc)
+    me, wife = svc.google.people["me"], svc.google.people["wife"]
+    me.add_task("@default", "Renew passport someday")
+    me.add_task("@default", "Buy loo roll")
+    me.add_task("@default", "Call Mum", due="2026-12-04")
+    wife.add_task("@default", "Buy Leo new school shoes")
+    assert bridge.sweep_voice(svc, None) == []  # first run: left alone
+    pushes = len(svc.notifier.pushes)
+    filed = bridge.bring_in(svc, object(), "me")  # whatever assistant is set, the rules sort a whole list
+    assert any(f.startswith("Renew passport someday -> ") for f in filed) and "Loo roll -> Shopping" in filed
+    assert [t["title"] for t in me.list_tasks("@default")] == ["Call Mum"]
+    assert [t["title"] for t in wife.list_tasks("@default")] == ["Buy Leo new school shoes"]
+    assert len(svc.notifier.pushes) == pushes
+    assert bridge.bring_in(svc, None, "me") == []  # nothing left to bring in
+
+
+def test_owner_sees_their_own_google_lists_too(svc):
+    _trade_svc(svc)
+    client, _ = _app_client(svc)
+    assert client.post("/api/login", json={"key": "test-key", "person": "me"}).status_code == 200
+    me = svc.google.people["me"]
+    me.add_task("Reading list", "Shuggie Bain")
+    r = client.get("/api/tasks?list_name=Shopping").json()
+    mine = next(g for g in r["groups"] if g["owner"] == "mine")
+    assert "Reading list" in mine["lists"] and "Shopping" not in mine["lists"]
+    r = client.get("/api/tasks?list_name=Reading list&owner=mine").json()
+    assert [t["title"] for t in r["tasks"]] == ["Shuggie Bain"]
+    assert client.post("/api/tasks?owner=mine", json={"list_name": "Reading list", "title": "Piranesi"}).status_code == 200
+    assert sorted(t["title"] for t in me.list_tasks("Reading list")) == ["Piranesi", "Shuggie Bain"]
+    r = client.post("/api/bridge/bring-in").json()
+    assert r["filed"] == [] and "connected" in r

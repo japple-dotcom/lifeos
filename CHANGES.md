@@ -12,6 +12,10 @@ readable even when the computer is off. Life OS can only reach the files it make
 documents list, home contents, boxes, freezer, Wi-Fi password and babysitter sheet are never put in it. It needs
 each of you to press Connect again in Settings > Google accounts (and tick Google Drive) and the Google Sheets API
 switched on in Google Cloud.
+**Your Google Tasks in Life OS.** To-dos already in your Google Tasks (My Tasks) before Life OS was connected were
+left alone; Settings > Gemini and Google apps > **Bring in what's already in my Google Tasks** sorts them into Life
+OS's lists in one go (ones with a date stay where they are). Your other Google Tasks lists now show in To-do > Lists
+under My own lists for everyone, including whoever holds the shared lists.
 
 ## 0.20.0
 Getting things in faster. **Brain dump** (Today, or "Lots to add?" in Add): type or paste a long ramble and Life OS

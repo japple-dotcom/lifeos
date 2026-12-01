@@ -39,13 +39,25 @@ def _utc_now() -> datetime:
 
 
 # ---------- voice inbox ----------
-def sweep_voice(svc, agent, limit: int = 10) -> list[str]:
+def bring_in(svc, agent, person: str, limit: int = 60) -> list[str]:
+    """One tap in Settings: sort what's ALREADY in this person's main Google Tasks list into Life OS, as if it had
+    just been added (normally what was there on the first run is left alone). Dated reminders stay where they are."""
+    g = svc.google.get(person)
+    items = [t for t in g.list_tasks(DEFAULT_LIST) if t.get("status") != "completed"]
+    if not svc.store.get_state(f"voice_baseline:{person}"):
+        svc.store.set_state(f"voice_baseline:{person}", _utc_now().isoformat())
+    svc.store.unmark_seen(person, [t["id"] for t in items if not t.get("due")])
+    # sorted by the rules, not the assistant: quick for a whole list, and never stuck on a slow assistant
+    return sweep_voice(svc, None, limit=limit, only=person, force=True)
+
+
+def sweep_voice(svc, agent, limit: int = 10, only: str | None = None, force: bool = False) -> list[str]:
     """New undated to-dos in each person's main Google Tasks list: sort, file, prepare the next step."""
     cfg = _cfg(svc)
-    if not cfg.get("pick_up_todos", True) or not svc.google:
+    if not (cfg.get("pick_up_todos", True) or force) or not svc.google:
         return []
     from . import todos
-    people = cfg.get("people") or list(svc.google.people)
+    people = [only] if only else (cfg.get("people") or list(svc.google.people))
     filed = []
     for person in people:
         if person not in svc.google.people:
@@ -77,7 +89,7 @@ def sweep_voice(svc, agent, limit: int = 10) -> list[str]:
                     continue
                 svc.store.mark_seen(person, [t["id"]])
                 filed.append(f"{item} -> Shopping")
-                if svc.notifier:
+                if svc.notifier and not force:  # bringing a whole list in: one toast, not a notification each
                     svc.notifier.push(f"Added to Shopping: {item}", title="Added from Gemini", priority=2)
                 continue
             try:
@@ -88,7 +100,7 @@ def sweep_voice(svc, agent, limit: int = 10) -> list[str]:
                 continue
             svc.store.mark_seen(person, [t["id"]])
             filed.append(f"{r['title']} -> {r['list']}")
-            if svc.notifier:
+            if svc.notifier and not force:
                 nxt = r.get("next_action") or ""
                 more = " Working out the next step." if r.get("solving") else (f" Next: {nxt}." if nxt else "")
                 from .trades import open_job

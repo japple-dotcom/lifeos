@@ -246,6 +246,9 @@ choose it under **Install an update file**.
   "Life OS copy" in Google Sheets on any phone. (Each of us presses Connect again in Settings → Google accounts
   first and ticks Google Drive.)
 - **Google things missing**: Settings → Google accounts → Reconnect.
+- **To-dos that are in Google Tasks but not in Life OS**: ones already there before Life OS was connected are left
+  alone. Settings → Gemini and Google apps → **Bring in what's already in my Google Tasks** sorts them in. Your
+  other Google lists are in To-do → Lists, under My own lists.
 - **Google says "access blocked" or "hasn't completed verification"**: in Google Cloud → Google Auth Platform →
   Audience → Test users, add your Gmail address, then Connect again.
 - **Not sure what's wrong with Google**: Settings → Google accounts → **Check the Google set-up**.

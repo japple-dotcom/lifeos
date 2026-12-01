@@ -399,6 +399,17 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         """Is the Gemini / Google apps link working? When did it last check, and what did it do?"""
         return bridge.status(svc)
 
+    @app.post("/api/bridge/bring-in")
+    def api_bridge_bring_in(person: str = Depends(current_person)):
+        """Sort what's already in my main Google Tasks list into Life OS (dated reminders stay where they are)."""
+        if not svc.google or person not in svc.google.people:
+            raise HTTPException(400, "Connect your Google account first (Settings, Google accounts).")
+        try:
+            filed = bridge.bring_in(svc, svc.agent, person)
+        except Exception as e:
+            raise HTTPException(503, aierrors.explain_google(e)) from e
+        return {**bridge.status(svc), "filed": filed}
+
     @app.post("/api/bridge/run")
     def api_bridge_run(person: str = Depends(current_person)):
         """Check now: e.g. just after telling Gemini about a job."""
@@ -988,16 +999,17 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
     # ---------- tasks ----------
     def owner_for(list_owner: str | None, person: str) -> str | None:
         """Lists are either shared (held by the household account) or the signed-in person's own."""
-        return person if list_owner == "mine" and person != svc.google.owner else None
+        return person if list_owner == "mine" else None
 
     @app.get("/api/tasks")
     def api_tasks(list_name: str = "Shopping", owner: str = "shared", person: str = Depends(current_person)):
         if not svc.google:
             raise HTTPException(503, "No Google account connected yet. Go to Settings to connect one.")
         groups = [{"owner": "shared", "label": "Shared lists", "lists": s.task_lists}]
-        if person != svc.google.owner and person in svc.google.people:
+        if person in svc.google.people:  # everyone's own Google Tasks lists (My Tasks and the rest), the owner's too
             try:
-                mine = [n for n in svc.google.get(person).list_names() if n not in s.task_lists]
+                hide = set(s.task_lists) | {p["list_name"] for p in svc.store.projects()}
+                mine = [n for n in svc.google.get(person).list_names() if n not in hide]
                 if mine:
                     groups.append({"owner": "mine", "label": "My own lists", "lists": mine})
             except Exception as e:

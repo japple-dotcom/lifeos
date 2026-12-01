@@ -601,6 +601,10 @@ class Store:
     def is_seen(self, person: str, task_id: str) -> bool:
         return self._exec("SELECT 1 FROM seen_tasks WHERE person=? AND task_id=?", (person, task_id)).fetchone() is not None
 
+    def unmark_seen(self, person: str, task_ids) -> None:
+        for tid in task_ids:
+            self._exec("DELETE FROM seen_tasks WHERE person=? AND task_id=?", (person, tid))
+
     def mark_seen(self, person: str, task_ids) -> None:
         for tid in task_ids:
             self._exec("INSERT OR IGNORE INTO seen_tasks (person, task_id, seen_at) VALUES (?,?,?)", (person, tid, _now()))
