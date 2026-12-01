@@ -157,9 +157,12 @@ jobs:
       - name: Check the essential apps were built
         run: |
           ls -la apps
-          for f in LifeOS-windows.exe lifeos-linux-x86_64 lifeos-linux-arm64 LifeOS-mac-intel.dmg; do
+          for f in LifeOS-windows.exe lifeos-linux-x86_64 lifeos-linux-arm64; do
             [ -f "apps/$f" ] || { echo "::error::$f wasn't built"; exit 1; }
           done
+          # GitHub's Mac machines are sometimes all busy. Installed Macs update through the update file, which doesn't
+          # need these, so a release goes ahead without them (new Mac downloads wait for the next one).
+          [ -f apps/LifeOS-mac-intel.dmg ] || echo "::warning::No Intel Mac download this time (GitHub had no Mac machine free). Installed copies still update from Settings."
           [ -f apps/LifeOS-mac-arm64.dmg ] || echo "::warning::No Apple-chip Mac build this time (GitHub had no machine free); the Intel one runs on Apple-chip Macs through Rosetta."
       - name: Update file and feed
         run: |
