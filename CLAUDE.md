@@ -223,7 +223,8 @@ python packaging/make_update.py          # dist/lifeos-update-<version>.zip (not
 pyinstaller packaging/lifeos.spec --noconfirm   # the app download for THIS platform (needs requirements-app.txt)
 ruff check lifeos scripts                # lint (rules in pyproject.toml)
 ```
-Releasing: bump `__version__`, add a CHANGES.md section, tag `vX.Y.Z` and push (workflow builds and publishes).
+Releasing: bump `__version__`, add a CHANGES.md section, push to main, wait for that run to pass, then start the
+Release workflow (`gh workflow run release.yml --ref main`, once): it tests, builds and publishes v<__version__>.
 
 ## UI patterns (web/app.js)
 
