@@ -196,7 +196,9 @@ jobs:
       - name: Publish
         if: env.SKIP != '1'
         env:
-          GH_TOKEN: ${{ github.token }}
+          # RELEASE_TOKEN (optional repository secret: a fine-grained token with Contents read/write on this repository
+          # only) lets runs started by Claude publish too; GitHub refuses github.token for those (HTTP 403).
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           python - <<'PY' > notes.md
           import json

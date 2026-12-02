@@ -224,7 +224,9 @@ pyinstaller packaging/lifeos.spec --noconfirm   # the app download for THIS plat
 ruff check lifeos scripts                # lint (rules in pyproject.toml)
 ```
 Releasing: bump `__version__`, add a CHANGES.md section, push to main, wait for that run to pass, then start the
-Release workflow (`gh workflow run release.yml --ref main`, once): it tests, builds and publishes v<__version__>.
+Release workflow (`gh workflow run release.yml --ref main`, once): it tests, builds and publishes v<__version__>. A run
+started from here can only publish if the repository secret RELEASE_TOKEN is set (GitHub answers 403 "Resource not
+accessible by integration" to github.token in runs started through the Claude app); otherwise Joe presses Run workflow.
 
 ## UI patterns (web/app.js)
 
