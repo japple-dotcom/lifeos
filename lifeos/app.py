@@ -10,7 +10,7 @@ import re
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import hmac
@@ -19,7 +19,7 @@ from html import escape
 from fastapi import Body, Cookie, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import approvals, oauth, sessions
 from .accounts import GoogleAccounts
@@ -107,8 +107,13 @@ class SubscriptionBody(BaseModel):
     keys: dict
 
 
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 class TodoBody(BaseModel):
     text: str
+    client_id: str | None = Field(None, max_length=64)  # the phone's own id for this add, so a resend adds it once
 
 
 class TodoDoneBody(BaseModel):
@@ -478,11 +483,29 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         text = body.text.strip()
         if not text:
             raise HTTPException(400, "Say what needs doing first.")
+        cid = f"{person}:{body.client_id}" if body.client_id else ""
+        if cid and not svc.store.add_new("todo_add", cid, {"pending": True}, at=_now_iso()):
+            # Sent again (the phone gave up waiting, or its saved copy went through twice): added once only.
+            seen = svc.store.get("todo_add", cid) or {}
+            return {**(seen.get("result") or {"title": text, "list": "", "category": "", "pending": True}),
+                    "repeat": True}
         try:
-            return todos.add_todo(svc, agent, text, added_by=person)
+            # Filed straight away by the rules; the assistant sorts it properly a few seconds later.
+            r = todos.add_todo(svc, agent, text, added_by=person, sort_later=True)
         except Exception as e:
+            if cid:
+                svc.store.remove("todo_add", cid)  # it wasn't added, so the phone may send it again
             log.exception("add todo failed")
             raise HTTPException(503, f"Couldn't add that just now: {aierrors.explain_google(e)}") from e
+        if cid:
+            svc.store.put("todo_add", cid, {"result": r}, at=_now_iso())
+            _forget_old_adds()
+        return r
+
+    def _forget_old_adds():
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+        for old in svc.store.records("todo_add", until=cutoff):
+            svc.store.remove("todo_add", old["id"])
 
     def _todo_change(fn):
         need_google()

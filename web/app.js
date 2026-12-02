@@ -93,13 +93,21 @@
       init.headers["Content-Type"] = "application/json";
     }
     const keep = (opts.method || "GET").toUpperCase() === "GET" && OFFLINE_PATHS.some((r) => r.test(path));
-    let res;
+    // opts.timeout (ms): a slow answer counts as no answer, so the caller can keep the change on this phone instead
+    let res, timer, slow = false;
+    if (opts.timeout && window.AbortController) {
+      const ctrl = new AbortController();
+      init.signal = ctrl.signal;
+      timer = setTimeout(() => { slow = true; ctrl.abort(); }, opts.timeout);
+    }
     try { res = await fetch(path, init); }
     catch {
       const copy = keep && offlineCopy.load(path);
       if (copy) { offlineAt = copy.at; showOutbox(); return copy.data; }
-      throw new OfflineError("Can't reach Life OS. Check Tailscale is connected on this phone and Life OS is running on the computer.");
+      throw new OfflineError(slow ? "Life OS is slow to answer just now."
+        : "Can't reach Life OS. Check Tailscale is connected on this phone and Life OS is running on the computer.");
     }
+    finally { clearTimeout(timer); }
     if (offlineAt) { offlineAt = 0; showOutbox(); }
     if (res.status === 401 && !opts.signingIn) { offlineCopy.clear(); throw new AuthError("Please sign in"); }
     let data = null;
@@ -165,7 +173,7 @@
     try {
       while (items.length) {
         const it = items[0];
-        try { await api(it.path, { method: "POST", body: it.body }); sent++; }
+        try { await api(it.path, { method: "POST", body: it.body, timeout: 20000 }); sent++; }
         catch (e) {
           if (e instanceof OfflineError || e instanceof AuthError) break;
           toast(`Couldn't save "${it.label}": ${e.message}`, true);  // e.g. already ticked elsewhere: drop it
@@ -1038,47 +1046,73 @@
   });
   $("#todo-filter").addEventListener("change", (ev) => { state.todoFilter = ev.target.value; prefs.set("todoFilter", ev.target.value); if (lastTodoData) renderTodos(lastTodoData); });
 
-  // Adding a job: the To-do box and the + Add button on every screen work the same way.
+  // Adding a job: the To-do box and the + Add button on every screen work the same way. It's instant: the box clears
+  // straight away and you can add the next one. Life OS files it by its rules at once and the assistant sorts it
+  // properly in the background. If Life OS doesn't answer within a few seconds the job is kept on this phone and
+  // sent when it can (its id makes sure it's only ever added once).
+  const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+  const ADD_WAIT = 8000;
   function addJob(input, out, button, after) {
     const text = input.value.trim();
     if (!text) { toast("Say what needs doing first.", true); input.focus(); return; }
-    out.replaceChildren(el("p", { class: "meta", text: "Sorting it…" }));
-    busy(button, async () => {
-      try {
-        const r = await api("/api/todos", { method: "POST", body: { text } });
-        input.value = "";
-        if (r.duplicate) { out.replaceChildren(el("p", { class: "meta", text: `"${r.title}" is already on ${r.list}.` })); return; }
-        const parts = r.category === "Shopping" ? ["Added to Shopping"]
-          : [`Filed under ${r.project_name ? `project ${r.project_name}` : r.category}`, PRIORITY[r.priority] || "Normal priority",
-             r.due ? dueWords({ due: r.due, days: Math.round((new Date(r.due + "T12:00:00") - new Date(localIso() + "T12:00:00")) / 864e5) }) : ({ today: "Today", this_week: "This week", this_month: "This month", later: "Later", someday: "Someday" }[r.timescale]),
-             r.effort_min ? `about ${effortWords(r.effort_min)}` : "", repeatWords(r.recurrence || "")].filter(Boolean);
-        const box = [el("p", { class: "filed" }, el("strong", { text: r.title }), document.createTextNode(`: ${parts.join(" · ")}`))];
-        if (r.next_action) box.push(el("p", { class: "next", text: `Next: ${r.next_action}` }));
-        if (r.solving) box.push(el("p", { class: "meta", text: "Working out options for you; they'll appear on the to-do in a moment." }));
-        if (r.is_project) {
-          box.push(el("p", { class: "hint", text: "This sounds like a bigger job." }),
-            el("button", { type: "button", class: "btn btn-secondary btn-block", text: `Make "${r.title}" a project`,
-              onclick: (e2) => busy(e2.currentTarget, async () => {
-                await api("/api/todos/complete", { method: "POST", body: { list_name: r.list, task_id: r.id } });
-                const pj = await api("/api/projects", { method: "POST", body: { name: r.title, details: text } });
-                out.replaceChildren(); toast(`Project planned: ${pj.total} steps`); showSec("projects");
-              }) }));
-        }
-        if (!r.is_project && r.id && r.category !== "Shopping") box.push(el("a", { href: `#tasks/${encodeURIComponent(r.id)}`, text: "Open it" }));
-        out.replaceChildren(...box);
-        toast(`Added: ${r.title}`);
-        if (after) after(r);
-      } catch (e) {
-        out.replaceChildren();
-        if (e instanceof OfflineError) {
-          outbox.add("/api/todos", { text }, text); input.value = "";
-          out.replaceChildren(el("p", { class: "meta", text: `Saved offline: "${text}" will be added and sorted when you're back online.` }));
-          toast("Saved offline");
-          return;
-        }
-        throw e;
+    const client_id = newId();
+    input.value = "";
+    out.replaceChildren(el("p", { class: "meta", text: `Adding "${text}"…` }));
+    sendJob(text, client_id, input, out, after);
+  }
+  let sortTimers = [];
+  function refreshSoon() {  // the assistant's sorting lands a few seconds later: show it without a tap
+    sortTimers.forEach(clearTimeout);
+    sortTimers = [8000, 25000].map((ms) => setTimeout(() => {
+      if (document.visibilityState !== "visible" || document.querySelector("dialog[open]")) return;
+      if (!$("#view-tasks").hidden && state.sec === "todo") loadTodos();
+      else if (!$("#view-today").hidden) loadToday();
+    }, ms));
+  }
+  async function sendJob(text, client_id, input, out, after) {
+    let r;
+    try {
+      r = await api("/api/todos", { method: "POST", body: { text, client_id }, timeout: ADD_WAIT });
+    } catch (e) {
+      if (e instanceof OfflineError) {
+        outbox.add("/api/todos", { text, client_id }, text);
+        out.replaceChildren(el("p", { class: "meta", text: `Kept on this phone: "${text}" will be added and sorted as soon as Life OS answers.` }));
+        toast("Saved on this phone");
+        return;
       }
-    });
+      out.replaceChildren();
+      if (!input.value) input.value = text;  // not added: give the words back
+      if (e instanceof AuthError) { showLogin(); return; }
+      toast(e.message, true);
+      return;
+    }
+    if (r.duplicate) { out.replaceChildren(el("p", { class: "meta", text: `"${r.title}" is already on ${r.list}.` })); return; }
+    if (r.pending) { out.replaceChildren(el("p", { class: "meta", text: `Added: "${text}".` })); toast(`Added: ${text}`); if (after) after(r); return; }
+    const parts = r.category === "Shopping" ? ["Added to Shopping"]
+      : [`Filed under ${r.project_name ? `project ${r.project_name}` : r.category}`, PRIORITY[r.priority] || "Normal priority",
+         r.due ? dueWords({ due: r.due, days: Math.round((new Date(r.due + "T12:00:00") - new Date(localIso() + "T12:00:00")) / 864e5) }) : ({ today: "Today", this_week: "This week", this_month: "This month", later: "Later", someday: "Someday" }[r.timescale]),
+         r.effort_min ? `about ${effortWords(r.effort_min)}` : "", repeatWords(r.recurrence || "")].filter(Boolean);
+    const box = [el("p", { class: "filed" }, el("strong", { text: r.title }), document.createTextNode(`: ${parts.join(" · ")}`))];
+    if (r.next_action) box.push(el("p", { class: "next", text: `Next: ${r.next_action}` }));
+    if (r.sorting) {  // filed by the rules; the assistant's sorting follows in a few seconds
+      box.push(el("p", { class: "meta", text: "The assistant is checking it now: it may move list or get a date and next step in a few seconds." }));
+      refreshSoon();
+    }
+    if (r.solving) box.push(el("p", { class: "meta", text: "Working out options for you; they'll appear on the to-do in a moment." }));
+    if (r.is_project) {
+      box.push(el("p", { class: "hint", text: "This sounds like a bigger job." }),
+        el("button", { type: "button", class: "btn btn-secondary btn-block", text: `Make "${r.title}" a project`,
+          onclick: (e2) => busy(e2.currentTarget, async () => {
+            await api("/api/todos/complete", { method: "POST", body: { list_name: r.list, task_id: r.id } });
+            const pj = await api("/api/projects", { method: "POST", body: { name: r.title, details: text } });
+            out.replaceChildren(); toast(`Project planned: ${pj.total} steps`); showSec("projects");
+          }) }));
+    }
+    if (!r.is_project && r.id && r.category !== "Shopping") box.push(el("a", { href: `#tasks/${encodeURIComponent(r.id)}`, text: "Open it" }));
+    out.replaceChildren(...box);
+    toast(`Added: ${r.title}`);
+    if (after) after(r);
   }
   $("#todo-form").addEventListener("submit", (ev) => {
     ev.preventDefault();

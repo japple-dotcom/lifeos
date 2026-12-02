@@ -140,6 +140,8 @@ def test_a_day_in_the_app(base_url, browser):
     page.get_by_role("button", name="Add", exact=True).click()
     page.locator("#todo-result").filter(has_text="Filed under Home maintenance").wait_for()
     assert "Urgent" in page.locator("#todo-result").inner_text()
+    assert "checking it now" in page.locator("#todo-result").inner_text()  # filed at once, sorted after
+    assert page.locator("#todo-text").input_value() == ""
     page.get_by_role("heading", name="Now (").wait_for()
     page.get_by_role("button", name="Mark done: Fix dripping bath tap").click()
     page.locator("#toast").filter(has_text="Done: Fix dripping bath tap").wait_for()
@@ -385,7 +387,8 @@ def test_predictions_ordering_sharing_offline_and_leaving(base_url, browser):
     page.get_by_role("button", name="Add a job").click()
     add.get_by_label("What needs doing?").fill("Book the chimney sweep")
     add.get_by_role("button", name="Add", exact=True).click()
-    add.get_by_text("Saved offline").wait_for()
+    add.get_by_text("Kept on this phone").wait_for()
+    assert add.get_by_label("What needs doing?").input_value() == ""  # cleared straight away for the next one
     add.get_by_role("button", name="Close").click()
     page.locator("#outbox-banner").filter(has_text="1 change").wait_for()
     ctx.set_offline(False)

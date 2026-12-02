@@ -253,7 +253,13 @@ Releasing: bump `__version__`, add a CHANGES.md section, tag `vX.Y.Z` and push (
   Call Google through `GoogleAccounts.get(person)` (thread-safe, cached); writes invalidate that account's cache.
 - **AI calls that need structured output** use one forced tool (`save_triage`, `save_plan`, `save_solution`) via
   `todos._ask_ai_for_tool`, and always have a rule-based fallback so the app works without AI. They count towards
-  `LIFEOS_MAX_RUNS_PER_DAY`.
+  `LIFEOS_MAX_RUNS_PER_DAY`. Its callback raises `providers.ToolDone` once the tool is called, so the provider stops
+  there (no second request); providers with `supports_quick` get `quick=True` (Claude tool_choice unless web search;
+  Gemini mode ANY + `GEMINI_QUICK_THINKING`, default low, dropped for a model that refuses it).
+- **Adding a to-do never waits on the AI** (v0.21.2): POST /api/todos files it by the rules (`add_todo(sort_later=True)`)
+  and a background thread sorts it (`todos._sort_later` -> `apply_sort`: moves list or updates in place; a to-do
+  renamed, ticked or deleted meanwhile is left alone), then the solver. The phone sends a `client_id`; records
+  "todo_add" (14 days, not in the spreadsheet) make a resend add it once. app.js aborts the add after 8 s -> outbox.
 - New features: data in `store.py` (add columns via migration in `Store.__init__`), logic in a domain module,
   thin routes in `app.py`, AI tools in `tools.py`, UI in `web/`. Keep the demo (`scripts/demo.py`) and the
   doctor working, and add tests with the fakes in `tests/conftest.py`.

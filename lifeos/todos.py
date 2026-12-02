@@ -8,15 +8,16 @@ Someday. Projects are their own Google Tasks list ("Project: Hallway") with orde
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
 import threading
+import time
 from concurrent.futures import TimeoutError as AITimeout
 from datetime import date, timedelta
 
 from .household import add_months, today_local
+from .providers import ToolDone
 
 log = logging.getLogger("lifeos.todos")
 
@@ -111,18 +112,20 @@ def _ask_ai_for_tool(svc, agent, tool: dict, system: str, prompt: str, web_searc
     done = threading.Event()
 
     def on_tool(name, args):
-        if name == tool["name"] and not done.is_set():
-            captured.update(args or {})
-            return json.dumps({"ok": True}), False
+        if name == tool["name"]:
+            if not done.is_set():  # a late answer (after the wait) is ignored
+                captured.update(args or {})
+            raise ToolDone  # that's all we asked for: no second round trip for the AI to say "saved"
         return "Only save the result.", True
 
     def call():
-        if web_search:
-            agent.provider.chat(system, [tool], prompt, on_tool, web_search=True)
-        elif image:
-            agent.provider.chat(system, [tool], prompt, on_tool, image=image)
-        else:
-            agent.provider.chat(system, [tool], prompt, on_tool)
+        kw = {"web_search": True} if web_search else {"image": image} if image else {}
+        if getattr(agent.provider, "supports_quick", False):
+            kw["quick"] = True  # one forced tool, brief thinking
+        try:
+            agent.provider.chat(system, [tool], prompt, on_tool, **kw)
+        except ToolDone:
+            pass
 
     svc.store.log_event("agent_start:sort", prompt[:300])  # counts towards the daily AI cap
     if wait is None:
@@ -146,13 +149,17 @@ def _ask_ai_for_tool(svc, agent, tool: dict, system: str, prompt: str, web_searc
     return dict(captured) or None
 
 
-def triage(svc, agent, text: str) -> dict:
+def _triage_prompt(svc, text: str) -> tuple[str, str]:
     system = ("You sort a UK family's to-dos. Judge what the person didn't say: how important it is, how soon, "
               "how long it takes, the first concrete step, and whether it repeats. Gas, electrics, leaks, damp, "
               "smoke/CO alarms and anything causing damage are priority 1. Prefer a realistic due date when a deadline "
               "is implied (e.g. 'before the school trip on Friday'). Things only bought at the supermarket are "
               "'Shopping'. Then call save_triage.\n\n" + _context(svc))
-    result = _ask_ai_for_tool(svc, agent, TRIAGE_TOOL, system, f"To-do: {text}")
+    return system, f"To-do: {text}"
+
+
+def triage(svc, agent, text: str, wait: float | None = None) -> dict:
+    result = _ask_ai_for_tool(svc, agent, TRIAGE_TOOL, *_triage_prompt(svc, text), wait=wait)
     return normalise(svc, result if result else guess(svc, text), text)
 
 
@@ -295,12 +302,38 @@ def file_todo(svc, t: dict, added_by: str | None = None, original: str = "") -> 
     return {"id": created["id"], "list": list_name, **t, "project_name": project["name"] if project else ""}
 
 
-def add_todo(svc, agent, text: str, added_by: str | None = None, judged: dict | None = None, notes: str = "") -> dict:
-    """Sort it (or take the assistant's own judgement), file it, and prepare the next step where that helps."""
-    t = judged or triage(svc, agent, text.strip()[:500])
+def add_todo(svc, agent, text: str, added_by: str | None = None, judged: dict | None = None, notes: str = "",
+             sort_later: bool = False) -> dict:
+    """Sort it (or take the assistant's own judgement), file it, and prepare the next step where that helps.
+
+    sort_later (the app's Add box): file it straight away by the rules and let the assistant sort it properly in the
+    background, so nobody waits on the AI. Its better category, date and next step replace the rules' guess a few
+    seconds later, unless the person has changed the to-do in the meantime."""
+    text = text.strip()
+    later = sort_later and judged is None and _ai_ready(svc, agent)
+    t = judged or (normalise(svc, guess(svc, text[:500]), text[:500]) if later else triage(svc, agent, text[:500]))
     if notes.strip():
         t["notes"] = "\n".join(x for x in (t.get("notes", ""), notes.strip()[:1000]) if x)
     filed = file_todo(svc, t, added_by, original=text)
+    if filed.get("duplicate") or not filed.get("id"):
+        return filed
+    if later:
+        threading.Thread(target=_sort_later, args=(svc, agent, dict(filed), text, added_by, notes), daemon=True,
+                         name="sort-todo").start()
+        filed["sorting"] = True
+        return filed
+    _solve_if_worth_it(svc, agent, filed)
+    return filed
+
+
+def _ai_ready(svc, agent) -> bool:
+    if agent is None or getattr(agent, "provider", None) is None:
+        return False
+    limit = svc.settings.max_runs_per_day
+    return not (limit and hasattr(agent, "runs_today") and agent.runs_today() >= limit)
+
+
+def _solve_if_worth_it(svc, agent, filed: dict) -> None:
     # Things to buy, book or give get their suggestions worked out straight away, in the background.
     if (agent is not None and filed.get("id") and filed.get("category") != SHOPPING and not filed.get("duplicate")
             and svc.settings.behaviour.get("auto_solve", True)):
@@ -308,7 +341,84 @@ def add_todo(svc, agent, text: str, added_by: str | None = None, judged: dict | 
         if solver.worth_solving(filed):
             solver.solve_in_background(svc, agent, filed)
             filed["solving"] = True
-    return filed
+
+
+_SORT_SLOTS = threading.BoundedSemaphore(2)  # a burst of adds doesn't send a burst of AI requests at once
+_SORTING: list[threading.Thread] = []  # for tests: wait_for_sorting()
+
+
+def _sort_later(svc, agent, filed: dict, text: str, added_by: str | None, notes: str = "") -> None:
+    _SORTING.append(threading.current_thread())
+    try:
+        with _SORT_SLOTS:
+            # Nobody is waiting now, so the assistant gets longer than in the Add box (LIFEOS_SORT_WAIT_SECONDS).
+            result = _ask_ai_for_tool(svc, agent, TRIAGE_TOOL, *_triage_prompt(svc, text[:500]),
+                                      wait=float(os.getenv("LIFEOS_SORT_WAIT_SECONDS", "90")))
+        final = filed
+        if result:
+            t = normalise(svc, result, text[:500])
+            if notes.strip():
+                t["notes"] = "\n".join(x for x in (t.get("notes", ""), notes.strip()[:1000]) if x)
+            final = apply_sort(svc, filed, t, added_by, text) or filed
+        if final is not None and final.get("id"):
+            _solve_if_worth_it(svc, agent, final)
+    except Exception as e:  # noqa: BLE001 - the to-do is filed already; the rules' guess stands
+        log.warning("Sorting %r in the background failed: %s", text[:60], e)
+    finally:
+        try:
+            _SORTING.remove(threading.current_thread())
+        except ValueError:
+            pass
+
+
+def wait_for_sorting(timeout: float = 10) -> None:
+    """Tests and the demo: until the background sorting has finished."""
+    end = time.monotonic() + timeout
+    while _SORTING and time.monotonic() < end:
+        time.sleep(0.02)
+
+
+def apply_sort(svc, filed: dict, t: dict, added_by: str | None, original: str) -> dict | None:
+    """Puts the assistant's sorting onto a to-do the rules filed a moment ago. Leaves it alone if it has been ticked,
+    deleted, renamed or moved since (the person's own change wins). Returns the to-do as it now stands, or None."""
+    g, owner = _account(svc), svc.google.owner
+    old_list, tid = filed["list"], filed["id"]
+    current = next((x for x in g.list_tasks(old_list) if x["id"] == tid), None)
+    if not current or " ".join(current.get("title", "").split()) != " ".join(filed["title"].split()):
+        return None
+    project = next((p for p in svc.store.projects() if p["name"].lower() == t.get("project", "").lower()), None) \
+        if t.get("project") else None
+    new_list = project["list_name"] if project else t["category"]
+    if not t.get("due") and filed.get("due"):
+        t["due"] = filed["due"]  # a date the person said ("tomorrow") stays
+    if new_list != old_list:
+        # Another list (or Shopping either way): filed afresh there, and the rules' copy removed.
+        new = file_todo(svc, t, added_by, original=original)
+        g.delete_task(old_list, tid)
+        svc.store.delete_task_meta(owner, tid)
+        svc.store.log_event("todo_sorted", f"{t['title']}: {old_list} -> {new.get('list')}")
+        return None if new.get("duplicate") else new
+    if new_list == SHOPPING:
+        return filed
+    notes = "\n".join(x for x in (f"Next: {t['next_action']}" if t.get("next_action") else "", t.get("notes", ""))
+                      if x)
+    title = t["title"] if t["title"].strip() else filed["title"]
+    changes = {}
+    if title != current.get("title"):
+        changes["title"] = title
+    if (t.get("due") or "") != (filed.get("due") or ""):
+        changes["due"] = t.get("due") or ""
+    if notes and notes != (current.get("notes") or ""):
+        changes["notes"] = notes
+    if changes:
+        g.update_task(old_list, tid, **changes)
+    svc.store.set_task_meta(owner, tid, category=t["category"], priority=t["priority"], timescale=t["timescale"],
+                            effort_min=t["effort_min"], next_action=t.get("next_action", ""),
+                            recurrence=t.get("recurrence", ""), who=t.get("who", "anyone"))
+    svc.store.log_event("todo_sorted", f"{title} ({old_list})")
+    from . import bridge
+    bridge.write_back_quietly(svc, tid)
+    return {**filed, **t, "id": tid, "list": old_list, "title": title}
 
 
 def _bucket(meta: dict, due: str, today: date) -> tuple[str, int]:

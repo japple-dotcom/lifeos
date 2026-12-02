@@ -1,5 +1,19 @@
 # What's new
 
+## 0.21.2
+**Adding a to-do is instant.** Before, the Add box waited for the assistant to sort the job before saving it, and when
+Gemini was busy (it often answers "high demand" and Life OS then tries again and tries other models) that could take
+20 seconds or more, and sometimes the phone gave up and kept it as offline. Now the box clears straight away so you
+can add the next one, Life OS files the job at once by its own rules, and the assistant sorts it properly in the
+background: a few seconds later it moves to the right list with a date, priority and next step, and the list on
+screen updates by itself. If you've changed or ticked it in the meantime, your change wins. If Life OS doesn't answer
+within 8 seconds the job is kept on the phone and sent when it can, and it's only ever added once.
+**Gemini answers sorting jobs faster.** For small sorting jobs (to-dos, suggestions, brain dumps, letters, the fridge
+photo) Life OS now stops as soon as the assistant has given its answer, instead of asking it to reply once more,
+which saved a whole extra request each time. Gemini is also told to answer with the tool straight away and think briefly
+(GEMINI_QUICK_THINKING in .env changes how long; "default" leaves it to the model). A model that doesn't take that
+setting is simply asked again without it.
+
 ## 0.21.1
 **Google Keep shopping lists.** Gemini keeps shopping lists in Google Keep, and Google doesn't let apps read Keep on
 personal accounts. Share the Keep list to Life OS (Keep: ⋮ > Send > Life OS) and its items come in as Shopping; ticked

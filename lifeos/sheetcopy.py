@@ -40,6 +40,7 @@ KINDS = {  # record kind -> tab (kinds not listed get "Records: <kind>")
 }
 # Never sent to Google (CLAUDE.md): kept on the Life OS computer only.
 PRIVATE_KINDS = {"document", "item", "box", "freezer", "file", "sitter", "livetest"}
+SKIP_KINDS = {"todo_add"}  # bookkeeping only (adds already received from a phone), nothing worth keeping
 SECRET_WORDS = {"password", "passcode", "pin", "code", "token", "secret", "wifi", "ssid", "alarm"}
 MAX_CELL = 5000
 
@@ -86,7 +87,7 @@ def tabs(svc) -> dict[str, list[list]]:
             rows = [r for r in rows if not _secret(str(r[k]).replace(" ", "_"))]
         out[title] = [[cols[i].replace("_", " ").capitalize() for i in keep]] + [[_cell(r[i]) for i in keep] for r in rows]
     for kind in svc.store.record_kinds():
-        if kind in PRIVATE_KINDS:
+        if kind in PRIVATE_KINDS or kind in SKIP_KINDS:
             continue
         items = svc.store.records(kind)
         if kind == "manual":

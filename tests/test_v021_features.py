@@ -1,4 +1,5 @@
-"""v0.21: the spreadsheet copy in Google Drive (what goes in, what never does, written as plain values)."""
+"""v0.21: the spreadsheet copy in Google Drive (what goes in, what never does, written as plain values), sharing
+plans in, and (0.21.1) adding a to-do without waiting for the assistant."""
 from __future__ import annotations
 
 import sys
@@ -256,3 +257,141 @@ def test_a_google_keep_shopping_list_shared_in(svc):
                                                        ("shopping", "Fish fingers")]
     weekly = braindump.split(svc, None, "Weekly shop:\n☐ Nappies\n☐ Calpol\n☐ Wipes")["items"]
     assert {i["kind"] for i in weekly} == {"shopping"}
+
+
+# ---------- v0.21.1: adding a to-do is instant; the assistant sorts it afterwards ----------
+class SlowSorter:
+    """An assistant that takes a while (like Gemini when it's busy), then sorts the to-do properly."""
+    name = "slow"
+
+    def __init__(self, seconds=1.5, args=None):
+        self.seconds, self.calls = seconds, 0
+        self.args = args or {"title": "Book the Golf's service", "category": "Car", "priority": 2,
+                             "timescale": "this_month", "due": "2027-01-15", "effort_min": 15,
+                             "next_action": "Ring the garage for a date"}
+
+    def chat(self, system, tools, prompt, on_tool, **kw):
+        import time as _t
+        self.calls += 1
+        _t.sleep(self.seconds)
+        on_tool(tools[0]["name"], dict(self.args))
+        return ""
+
+
+def _slow_app(svc, sorter):
+    from lifeos.agent import Agent
+    from lifeos.app import create_app
+    from starlette.testclient import TestClient
+    household_svc(svc)
+    svc.settings.behaviour["auto_solve"] = False
+    agent = Agent(svc, provider=sorter)
+    c = TestClient(create_app(svc, agent=agent, run_scheduler=False))
+    c.post("/api/login", json={"key": "test-key", "person": "me"})
+    return c
+
+
+def test_adding_a_todo_answers_at_once_and_the_assistant_sorts_it_after(svc):
+    import time as _t
+
+    from lifeos import todos
+    sorter = SlowSorter()
+    c = _slow_app(svc, sorter)
+    started = _t.monotonic()
+    r = c.post("/api/todos", json={"text": "Ring about the golf before Jan", "client_id": "a1"}).json()
+    assert _t.monotonic() - started < 1.0  # nobody waits for the assistant
+    assert r["sorting"] is True and r["id"] and r["title"] == "Ring about the golf before Jan"
+    first_list = r["list"]
+    todos.wait_for_sorting(10)
+    mine = [t for t in todos.list_todos(svc) if "golf" in t["title"].lower()]
+    assert len(mine) == 1  # moved, not copied
+    t = mine[0]
+    assert t["list"] == "Car" and t["title"] == "Book the Golf's service" and t["due"] == "2027-01-15"
+    assert t["priority"] == 2 and t["next_action"] == "Ring the garage for a date"
+    assert first_list != "Car" and not [x for x in svc.google.get().list_tasks(first_list) if "golf" in x["title"].lower()]
+    assert any(e["kind"] == "todo_sorted" for e in svc.store.recent_events(20))
+    assert sorter.calls == 1
+
+
+def test_sorting_in_place_keeps_the_list_and_fills_in_the_details(svc):
+    from lifeos import todos
+    sorter = SlowSorter(0.2, {"title": "Fix the dripping bath tap", "category": "Home maintenance", "priority": 1,
+                              "timescale": "this_week", "effort_min": 45, "next_action": "Check the washer size"})
+    c = _slow_app(svc, sorter)
+    r = c.post("/api/todos", json={"text": "bath tap leak"}).json()
+    assert r["list"] == "Home maintenance" and r["sorting"]
+    todos.wait_for_sorting(10)
+    t = next(x for x in todos.list_todos(svc) if x["id"] == r["id"])  # same to-do, same id
+    assert t["title"] == "Fix the dripping bath tap" and t["next_action"] == "Check the washer size"
+    assert t["effort_min"] == 45 and t["priority"] == 1
+    raw = next(x for x in svc.google.get().list_tasks("Home maintenance") if x["id"] == r["id"])
+    assert "Next: Check the washer size" in (raw.get("notes") or "")  # readable in Google Tasks and by Gemini
+
+
+def test_a_todo_changed_or_ticked_before_the_sorting_lands_is_left_alone(svc):
+    from lifeos import todos
+    household_svc(svc)
+    t = todos.normalise(svc, todos.guess(svc, "bath tap leak"), "bath tap leak")
+    filed = todos.file_todo(svc, t, "me", original="bath tap leak")
+    svc.google.get().update_task(filed["list"], filed["id"], title="Get Dave to look at the bath tap")
+    better = todos.normalise(svc, {"title": "Fix tap", "category": "DIY and projects"}, "bath tap leak")
+    assert todos.apply_sort(svc, filed, better, "me", "bath tap leak") is None
+    assert [x["title"] for x in svc.google.get().list_tasks(filed["list"])] == ["Get Dave to look at the bath tap"]
+    svc.google.get().complete_task(filed["list"], filed["id"])
+    assert todos.apply_sort(svc, filed, better, "me", "bath tap leak") is None
+
+
+def test_the_same_add_sent_twice_is_added_once(svc):
+    from lifeos import todos
+    c = _slow_app(svc, SlowSorter(0.1, {"title": "Renew the TV licence", "category": "Admin and renewals"}))
+    one = c.post("/api/todos", json={"text": "Renew the TV licence", "client_id": "phone-123"}).json()
+    two = c.post("/api/todos", json={"text": "Renew the TV licence", "client_id": "phone-123"}).json()
+    assert two["repeat"] is True and two["id"] == one["id"]
+    todos.wait_for_sorting(10)
+    assert len([t for t in todos.list_todos(svc) if "licence" in t["title"].lower()]) == 1
+    assert not any("todo_add" in k for k in sheetcopy.tabs(svc))  # bookkeeping, not for the spreadsheet
+
+
+def test_with_no_assistant_the_rules_file_it_and_nothing_is_left_to_sort(svc):
+    c = _slow_app(svc, SlowSorter(0))
+    svc.agent.provider = None
+    r = c.post("/api/todos", json={"text": "Clean the oven"}).json()
+    assert r["list"] == "Home maintenance" and "sorting" not in r
+
+
+def test_sorting_calls_stop_at_the_tool_and_ask_gemini_to_think_briefly(svc):
+    from google.genai import types
+    from test_lifeos import ScriptedGemini, g_call
+
+    from lifeos import todos
+    from lifeos.agent import Agent
+    from lifeos.providers import GeminiProvider
+    household_svc(svc)
+    gem = ScriptedGemini([[g_call("save_triage", {"title": "Book car service", "category": "Car", "priority": 2})]])
+    agent = Agent(svc, provider=GeminiProvider(client=gem, model="m", model_deep="m", fallbacks=()))
+    t = todos.triage(svc, agent, "book car service by Jan")
+    assert t["category"] == "Car" and len(gem.calls) == 1  # no second request just to say "saved"
+    cfg = gem.calls[0]["config"]
+    assert cfg.tool_config.function_calling_config.mode == "ANY"
+    assert cfg.thinking_config.thinking_level == types.ThinkingLevel.LOW
+
+
+def test_a_gemini_model_that_refuses_the_thinking_level_is_asked_without_it(svc):
+    from test_lifeos import ScriptedGemini, g_call
+
+    from lifeos import todos
+    from lifeos.agent import Agent
+    from lifeos.providers import GeminiProvider
+
+    class Picky(ScriptedGemini):
+        def _gen(self, model, contents, config):
+            if config.thinking_config is not None:
+                self.calls.append({"model": model, "refused": True})
+                e = RuntimeError("400 INVALID_ARGUMENT: Thinking level is not supported for this model.")
+                e.code = 400
+                raise e
+            return super()._gen(model, contents, config)
+    household_svc(svc)
+    gem = Picky([[g_call("save_triage", {"title": "Clean the oven", "category": "Home maintenance"})]])
+    agent = Agent(svc, provider=GeminiProvider(client=gem, model="m", model_deep="m", fallbacks=()))
+    assert todos.triage(svc, agent, "clean oven")["category"] == "Home maintenance"
+    assert [c.get("refused", False) for c in gem.calls] == [True, False]

@@ -20,6 +20,11 @@ log = logging.getLogger("lifeos.providers")
 STOPPED = "Stopped after too many steps; check the event log."
 
 
+class ToolDone(Exception):
+    """Raised by a tool callback once it has what it asked for (a forced tool such as save_triage): the provider stops
+    there instead of sending the result back and waiting for the AI to say "saved", which doubled the wait."""
+
+
 class ClaudeProvider:
     name = "claude"
 
@@ -41,10 +46,11 @@ class ClaudeProvider:
         return b.model_dump() if hasattr(b, "model_dump") else dict(b.__dict__)
 
     supports_web_search = True
+    supports_quick = True  # chat(..., quick=True): one forced tool, answered straight away
 
     def chat(self, system: str, tools: list[dict], prompt: str, on_tool: ToolCallback, deep: bool = False,
              history: list[dict] | None = None, web_search: bool = False,
-             image: tuple[bytes, str] | None = None) -> str:
+             image: tuple[bytes, str] | None = None, quick: bool = False) -> str:
         messages: list[dict] = [{"role": "user" if h["role"] == "user" else "assistant", "content": h["text"]}
                                 for h in (history or [])]
         if image:  # (bytes, mime type): only the fridge photo, only when someone taps
@@ -60,10 +66,13 @@ class ClaudeProvider:
             all_tools.append({"type": "web_search_20250305", "name": "web_search", "max_uses": 5,
                               "user_location": {"type": "approximate", "country": "GB",
                                                 "timezone": "Europe/London"}})
+        extra = {}
+        if quick and len(tools) == 1 and not web_search:  # sorting calls: answer with the tool, no preamble
+            extra["tool_choice"] = {"type": "tool", "name": tools[0]["name"]}
         for _ in range(MAX_STEPS):
             resp = self.client.messages.create(
                 model=self.model_deep if deep else self.model, max_tokens=4096,
-                system=system, tools=all_tools, messages=messages,
+                system=system, tools=all_tools, messages=messages, **extra,
             )
             content = [self._block(b) for b in resp.content]
             # The API needs its own blocks back exactly as sent (search results carry encrypted content).
@@ -75,7 +84,10 @@ class ClaudeProvider:
             results = []
             for b in content:
                 if b["type"] == "tool_use":
-                    out, err = on_tool(b["name"], b["input"] or {})
+                    try:
+                        out, err = on_tool(b["name"], b["input"] or {})
+                    except ToolDone:
+                        return ""
                     results.append({"type": "tool_result", "tool_use_id": b["id"], "content": out, "is_error": err})
             messages.append({"role": "user", "content": results})
         return STOPPED
@@ -129,10 +141,11 @@ class GeminiProvider:
         self.used = ""  # the model that answered last (it can be a fallback)
 
     supports_web_search = False  # Gemini: product suggestions link to an Amazon search instead of a page
+    supports_quick = True
 
     def chat(self, system: str, tools: list[dict], prompt: str, on_tool: ToolCallback, deep: bool = False,
              history: list[dict] | None = None, web_search: bool = False,
-             image: tuple[bytes, str] | None = None) -> str:
+             image: tuple[bytes, str] | None = None, quick: bool = False) -> str:
         from google.genai import types
 
         decls, as_json = [], {}
@@ -145,6 +158,8 @@ class GeminiProvider:
             tools=[types.Tool(function_declarations=decls)] if decls else None,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
+        if quick and len(decls) == 1:
+            config = self._quick(config, decls[0].name)
         contents = [types.Content(role="user" if h["role"] == "user" else "model", parts=[types.Part(text=h["text"])])
                     for h in (history or [])]
         parts = [types.Part.from_bytes(data=image[0], mime_type=image[1])] if image else []
@@ -162,7 +177,10 @@ class GeminiProvider:
                 return "\n".join(p.text for p in parts if p.text and not p.thought).strip()
             responses = []
             for fc in calls:
-                out, err = on_tool(fc.name, from_gemini_args(dict(fc.args or {}), as_json.get(fc.name, ())))
+                try:
+                    out, err = on_tool(fc.name, from_gemini_args(dict(fc.args or {}), as_json.get(fc.name, ())))
+                except ToolDone:
+                    return ""
                 try:
                     payload = json.loads(out)
                 except (TypeError, ValueError):
@@ -175,6 +193,45 @@ class GeminiProvider:
             contents.append(types.Content(role="user", parts=responses))
         return STOPPED
 
+    QUICK_THINKING = "low"  # sorting doesn't need long thought; GEMINI_QUICK_THINKING changes it ("default" = model's own)
+
+    def _quick(self, config, name: str):
+        """A small sorting call: Gemini must answer with the one tool, and thinks briefly (flash models otherwise decide
+        for themselves how long to think, which slows a simple job down). Only for callers that stop at the tool
+        (ToolDone). Older google-genai packages without these options, or a model that refuses the thinking level,
+        simply get the normal request."""
+        import os
+
+        from google.genai import types
+        try:
+            config = config.model_copy(update={"tool_config": types.ToolConfig(
+                function_calling_config=types.FunctionCallingConfig(mode="ANY", allowed_function_names=[name]))})
+        except Exception:  # noqa: BLE001 - an older package: keep the plain request
+            pass
+        level = os.environ.get("GEMINI_QUICK_THINKING", self.QUICK_THINKING).strip().lower()
+        if level and level != "default":
+            try:
+                config = config.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=level.upper())})
+            except Exception:  # noqa: BLE001
+                pass
+        return config
+
+    @staticmethod
+    def _status(e) -> int:
+        return next((v for v in (getattr(e, a, None) for a in ("code", "status_code")) if isinstance(v, int)), 0)
+
+    def _ask(self, m: str, kw: dict):
+        """One request. A model that refuses the quick thinking level (a 400 about thinking) is asked again without it,
+        and so are its retries and fallbacks."""
+        try:
+            return self.client.models.generate_content(model=m, **kw)
+        except Exception as e:
+            cfg = kw.get("config")
+            if self._status(e) != 400 or getattr(cfg, "thinking_config", None) is None or "think" not in str(e).lower():
+                raise
+            log.info("Gemini %s doesn't take that thinking level; asking without it", m)
+            kw["config"] = cfg.model_copy(update={"thinking_config": None})
+            return self.client.models.generate_content(model=m, **kw)
 
     def _generate(self, model: str, **kw):
         """generate_content, tried again after a pause when Gemini has a passing problem on its side (a 5xx, such as
@@ -186,12 +243,11 @@ class GeminiProvider:
         for i, m in enumerate(models):
             for wait in (*GEMINI_RETRY_WAITS, None):
                 try:
-                    resp = self.client.models.generate_content(model=m, **kw)
+                    resp = self._ask(m, kw)
                     self.used = m
                     return resp, m
                 except Exception as e:
-                    code = next((v for v in (getattr(e, a, None) for a in ("code", "status_code"))
-                                 if isinstance(v, int)), 0)
+                    code = self._status(e)
                     if code < 500:
                         raise
                     last = e

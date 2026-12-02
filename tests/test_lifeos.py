@@ -812,8 +812,9 @@ def test_ai_suggestions_with_web_search_and_amazon_basket_links(svc):
     sol = solver.solve(svc, agent, todo)
     tools_sent = claude.calls[0]["tools"]
     assert any(t.get("type") == "web_search_20250305" for t in tools_sent)  # Claude searched the web
+    assert "tool_choice" not in claude.calls[0]  # a web search can't be forced past
     assert "B22 bayonet" in claude.calls[0]["messages"][0]["content"]  # home details were given to the AI
-    assert len(claude.calls) == 3  # carried on after the pause
+    assert len(claude.calls) == 2  # carried on after the pause, and stopped once the solution was saved
     first, second = sol["options"]
     assert first["basket_url"] == "https://www.amazon.co.uk/gp/aws/cart/add.html?ASIN.1=B07ABC1234&Quantity.1=1"
     assert first["product_url"] == "https://www.amazon.co.uk/dp/B07ABC1234"
