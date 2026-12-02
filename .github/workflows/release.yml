@@ -36,7 +36,8 @@ jobs:
         include:
           - { os: ubuntu-22.04, key: linux-x86_64, out: lifeos-linux-x86_64 }
           - { os: ubuntu-22.04-arm, key: linux-arm64, out: lifeos-linux-arm64 }
-          - { os: macos-15, key: mac-arm64, out: LifeOS-mac-arm64.dmg }   # Apple chips (M1 and later)
+          # No Apple-chip (macos-15 arm64) build: GitHub kept cancelling it for want of a machine, which marked every
+          # run as failed. The Intel app runs on Apple-chip Macs through Rosetta, and installed copies update anyway.
           - { os: macos-15-intel, key: mac-x64, out: LifeOS-mac-intel.dmg }
           - { os: windows-latest, key: windows-x64, out: LifeOS-windows.exe }
     runs-on: ${{ matrix.os }}
@@ -150,11 +151,22 @@ jobs:
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "Releasing $TAG"
+      - name: Already published?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Run workflow pressed twice for the same version: say so and stop, rather than fail
+          if gh release view "$TAG" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "::notice::$TAG is already published. Nothing to do: bump __version__ to publish newer code."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
       - uses: actions/download-artifact@v4
+        if: env.SKIP != '1'
         with:
           path: apps
           merge-multiple: true
       - name: Check the essential apps were built
+        if: env.SKIP != '1'
         run: |
           ls -la apps
           for f in LifeOS-windows.exe lifeos-linux-x86_64 lifeos-linux-arm64; do
@@ -163,8 +175,8 @@ jobs:
           # GitHub's Mac machines are sometimes all busy. Installed Macs update through the update file, which doesn't
           # need these, so a release goes ahead without them (new Mac downloads wait for the next one).
           [ -f apps/LifeOS-mac-intel.dmg ] || echo "::warning::No Intel Mac download this time (GitHub had no Mac machine free). Installed copies still update from Settings."
-          [ -f apps/LifeOS-mac-arm64.dmg ] || echo "::warning::No Apple-chip Mac build this time (GitHub had no machine free); the Intel one runs on Apple-chip Macs through Rosetta."
       - name: Update file and feed
+        if: env.SKIP != '1'
         run: |
           echo "{\"feed\": \"https://github.com/${{ github.repository }}/releases/latest/download/latest.json\"}" > lifeos/release.json
           KEYS=$(python - <<'PY'
@@ -178,6 +190,7 @@ jobs:
           python packaging/make_update.py --out apps > /dev/null
           ls -la apps
       - name: Publish
+        if: env.SKIP != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

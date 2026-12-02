@@ -43,7 +43,8 @@ QR codes are drawn in the browser by `web/qrdraw.js` from rows of 0/1 the server
   quit local-only). `autostart.py` = LaunchAgent / HKCU Run / systemd user unit.
 - Packaging: `packaging/lifeos.spec` (PyInstaller; lifeos/ and web/ go in as plain files under app/, never in the
   PYZ, plus the whole stdlib so later updates can use it), `packaging/make_update.py` (update zip + latest.json),
-  `.github/workflows/release.yml` (tag v* -> test, build 5 platforms, smoke-start each, publish). Verified here:
+  `.github/workflows/release.yml` (tag v* or Run workflow -> test, build 4 apps (no Apple-chip build: GitHub kept
+  cancelling it; the Intel app runs under Rosetta), smoke-start each, publish; a version already published is skipped). Verified here:
   the Linux build end to end (setup, update, broken update rolled back) with /tmp-style rehearsal scripts.
 
 ## Layout

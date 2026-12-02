@@ -1,5 +1,13 @@
 # What's new
 
+## 0.21.1
+**Google Keep shopping lists.** Gemini keeps shopping lists in Google Keep, and Google doesn't let apps read Keep on
+personal accounts. Share the Keep list to Life OS (Keep: ⋮ > Send > Life OS) and its items come in as Shopping; ticked
+ones are left out.
+Releases: GitHub's Apple-chip Mac machines kept being unavailable, so every build was marked as failed (and you got
+a "Run failed" email); that build is dropped (the Intel Mac app runs on Apple-chip Macs too). Pressing Run workflow
+twice for the same version now just says it's already published instead of failing.
+
 ## 0.21.0
 **Works for a while with no signal.** If your phone can't reach Life OS (the computer's asleep, or Tailscale is off),
 the app still opens and shows the last Today, to-dos, lists and dinners it was sent, with a note saying when. Ticks
@@ -26,9 +34,6 @@ pick Life OS: it opens sorted, with the dinners going into the meal plan on thei
 Shopping and any jobs as to-dos, for you to check before anything is added. Gemini's chat ("Here's a plan...",
 "Enjoy!") and cooking steps are left out, and it works even when Life OS's own assistant is busy. Dinners with no day
 take the next evenings with nothing planned. Pasting into "Get it out of your head" does the same.
-**Google Keep shopping lists.** Gemini keeps shopping lists in Google Keep, and Google doesn't let apps read Keep on
-personal accounts. Share the Keep list to Life OS (Keep: ⋮ > Send > Life OS) and its items come in as Shopping; ticked
-ones are left out.
 
 ## 0.20.0
 Getting things in faster. **Brain dump** (Today, or "Lots to add?" in Add): type or paste a long ramble and Life OS

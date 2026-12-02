@@ -18,7 +18,7 @@ through the installable phone app. Pick one:
 | Where | How |
 |---|---|
 | **Mac (now)** | Unzip `lifeos.zip`, then in Terminal: `bash ~/Downloads/lifeos/scripts/install-mac.sh`. It finds Python 3.10+ on the Mac, installs everything privately, and puts **Life OS** in Applications with an icon in the menu bar. |
-| **Mac, Windows, Linux, Raspberry Pi (standalone)** | Download the app from your GitHub releases page (`LifeOS-mac-arm64.dmg`, `LifeOS-windows.exe`, `lifeos-linux-x86_64`, `lifeos-linux-arm64`). Nothing else to install. Built by `.github/workflows/release.yml` (see "Publishing releases" below). |
+| **Mac, Windows, Linux, Raspberry Pi (standalone)** | Download the app from your GitHub releases page (`LifeOS-mac-intel.dmg`, which also runs on Apple-chip Macs, `LifeOS-windows.exe`, `lifeos-linux-x86_64`, `lifeos-linux-arm64`). Nothing else to install. Built by `.github/workflows/release.yml` (see "Publishing releases" below). |
 | **Raspberry Pi or server without a screen** | The Linux download, then `./lifeos install-service`; or from source `./scripts/install-box.sh`. |
 | **Docker** | `docker compose up -d --build` (as before). |
 
