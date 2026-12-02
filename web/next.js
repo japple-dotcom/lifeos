@@ -7,7 +7,7 @@
   const quiet = (p) => p.catch(() => null);
   const fill = (ul, items, empty) => ul.replaceChildren(...(items.length ? items : [el("li", { class: "empty", text: empty })]));
   const safeLink = (u) => (/^https:\/\/[^\s"'<>]+$/.test(u || "") ? u : "");
-  const KIND_NAMES = { todo: "To-do", shopping: "Shopping", event: "Calendar" };
+  const KIND_NAMES = { todo: "To-do", shopping: "Shopping", event: "Calendar", dinner: "Dinner" };
 
   // ---------- brain dump and snap a letter ----------
   let review = { items: [], origin: "brain dump" };
@@ -32,7 +32,8 @@
     const rows = items.map((it, i) => {
       const kind = el("select", { id: `dr-kind-${i}`, "aria-label": `Kind for: ${it.text}` },
         ...Object.entries(KIND_NAMES).map(([v, t]) => el("option", { value: v, text: t, selected: v === it.kind || null })));
-      const day = el("input", { type: "date", id: `dr-date-${i}`, value: it.date || "", "aria-label": `Date for: ${it.text}` });
+      const day = el("input", { type: "date", id: `dr-date-${i}`, value: it.date || "", "aria-label": `Date for: ${it.text}`,
+        title: "For a dinner with no day, the next evening with nothing planned is used" });
       const time = el("input", { type: "time", id: `dr-time-${i}`, value: it.time || "", "aria-label": `Time for: ${it.text}` });
       const sync = () => { time.hidden = kind.value !== "event"; day.hidden = kind.value === "shopping"; };
       kind.addEventListener("change", sync);
@@ -58,15 +59,26 @@
     $("#dump-text").value = "";
     toast(`Added ${n}`);
   }
+  let dumpOrigin = "brain dump";
   $("#dump-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const text = $("#dump-text").value.trim();
     if (!text) { toast("Type or paste what's on your mind first.", true); $("#dump-text").focus(); return; }
+    const origin = dumpOrigin;
+    dumpOrigin = "brain dump";
     busy(ev.submitter, async () => {
       $("#dump-review").replaceChildren(el("p", { class: "meta", text: "Sorting it out..." }));
       const r = await api("/api/braindump/split", { method: "POST", body: { text } });
-      showReview(r.items, "brain dump", `Found ${r.items.length}: untick anything you don't want`);
+      const n = r.items.length, dinners = r.items.filter((it) => it.kind === "dinner").length;
+      showReview(r.items, origin, `Found ${n}${dinners ? ` (${dinners} dinner${dinners === 1 ? "" : "s"} for the meal plan)` : ""}: untick anything you don't want`);
     });
+  });
+  // Something shared into Life OS from another app (the Gemini app's answer, a recipe, a list): sorted straight away
+  window.addEventListener("lifeos:shared", (ev) => {
+    $("#dump-text").value = ev.detail.text;
+    openDump($("#today-dump"), false);
+    dumpOrigin = "shared note";
+    $("#dump-form").querySelector('button[type="submit"]').click();
   });
   $("#letter-photo").addEventListener("change", async () => {
     const f = $("#letter-photo").files[0];

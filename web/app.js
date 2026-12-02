@@ -2752,15 +2752,25 @@
     const words = bits.filter((b, i) => !bits.some((o, j) => j !== i && o.includes(b) && o !== b));  // apps often repeat the link
     const wantsAdd = q.has("add") || words.length > 0 || location.hash === "#add";
     if (!wantsAdd) return;
-    try { sessionStorage.setItem("lifeos.share", JSON.stringify({ text: [...new Set(words)].join(" ") })); } catch { /* ignore */ }
+    let parts = [...new Set(words)];
+    const lines = parts.some((p) => p.includes("\n"));
+    if (lines) parts = parts.filter((p) => p !== (q.get("share_title") || "").trim());  // a list: its title is the app's name
+    const text = parts.join(lines ? "\n" : " ");  // keep a shared list's lines apart
+    try { sessionStorage.setItem("lifeos.share", JSON.stringify({ text })); } catch { /* ignore */ }
     history.replaceState(null, "", "/app/" + (location.hash === "#add" ? "#today" : location.hash || "#today"));
   }
   function openShared() {
     let s = null;
     try { s = JSON.parse(sessionStorage.getItem("lifeos.share") || "null"); sessionStorage.removeItem("lifeos.share"); } catch { /* ignore */ }
     if (!s) return;
+    const text = s.text || "";
+    // A list or a plan (several lines, like a Gemini answer): sorted into to-dos, shopping, dates and dinners to check
+    if (text.split(/\n/).filter((l) => l.trim()).length >= 3) {
+      window.dispatchEvent(new CustomEvent("lifeos:shared", { detail: { text } }));
+      return;
+    }
     $("#add-result").replaceChildren();
-    $("#add-text").value = s.text || "";
+    $("#add-text").value = text;
     openDialog($("#add-dialog"), $("#fab-add"));
     $("#add-text").focus();
   }

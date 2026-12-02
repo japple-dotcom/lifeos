@@ -426,6 +426,31 @@ def test_installable_and_opens_offline(base_url, browser):
     ctx.close()
 
 
+def test_sharing_a_gemini_meal_plan(base_url, browser):
+    """An answer shared from the Gemini app (several lines) opens the sorting screen, already sorted: dinners for the
+    meal plan, shopping, nothing from the chat; Add these puts the dinners in the plan."""
+    from urllib.parse import quote
+    url, svc = base_url
+    ctx, page = _phone(browser)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _sign_in(page, url, "Sue")
+    plan = ("Here's a dinner plan for the week!\n\n**Monday:** Chicken fajitas\n**Tuesday:** Fish pie\n\n"
+            "### Shopping list\n* Tortilla wraps\n* Fish pie mix\n\nEnjoy! Want the recipes?")
+    page.goto(f"{url}/app/?share_title=Gemini&share_text={quote(plan)}")
+    dialog = page.get_by_role("dialog", name="Get it out of your head")
+    dialog.wait_for()
+    dialog.get_by_role("heading", name=re.compile(r"Found 4 \(2 dinners for the meal plan\)")).wait_for()
+    assert dialog.get_by_label("Kind for: Chicken fajitas").input_value() == "dinner"
+    assert dialog.get_by_label("Kind for: Tortilla wraps").input_value() == "shopping"
+    assert dialog.get_by_text("Enjoy").count() == 0
+    dialog.get_by_role("button", name="Add these").click()
+    dialog.get_by_text("Added 4 things").wait_for()
+    assert "Fish pie" in [m["dinner"] for m in svc.store.meals_between("2000-01-01", "2100-01-01")]
+    assert errors == []
+    ctx.close()
+
+
 def test_ask_error_stays_in_the_conversation(base_url, browser):
     """A long assistant error (Gemini busy) is kept in the conversation with Try again, not a toast that fades."""
     url, svc = base_url

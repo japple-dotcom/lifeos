@@ -21,6 +21,11 @@ model while others are fine, so Life OS now tries the next Gemini model (gemini-
 gemini-3.5-flash-lite; GEMINI_FALLBACK_MODELS in .env changes them) and keeps using whichever answered for the rest
 of that request. If they're all busy, the message says which were tried and stays in the Ask conversation with a
 Try again button, instead of a notice that fades away. More Gemini models to choose from in Settings.
+**Share from the Gemini app.** Ask Gemini on your phone for a week of dinners (or anything list-like), tap Share and
+pick Life OS: it opens sorted, with the dinners going into the meal plan on their days, the shopping list onto
+Shopping and any jobs as to-dos, for you to check before anything is added. Gemini's chat ("Here's a plan...",
+"Enjoy!") and cooking steps are left out, and it works even when Life OS's own assistant is busy. Dinners with no day
+take the next evenings with nothing planned. Pasting into "Get it out of your head" does the same.
 
 ## 0.20.0
 Getting things in faster. **Brain dump** (Today, or "Lots to add?" in Add): type or paste a long ramble and Life OS

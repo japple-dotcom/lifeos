@@ -161,7 +161,10 @@ lifeos/                 the service
   googlesetup.py        Settings > Check the Google set-up: client file type/secret, address, per-account probe of
                         Tasks/Calendar/Gmail (accessNotConfigured -> enable link with the project number from the client ID)
   braindump.py          Ramble -> items (save_items forced tool, rules fallback: lines, ;, commas, "we need ..."),
-                        clean(), save_items() (to-dos by rules with the given date/category, Shopping, calendar events)
+                        clean(), save_items() (to-dos by rules with the given date/category, Shopping, calendar events,
+                        v0.21 dinners -> meal plan, undated ones on the next free evenings); structured() reads laid-out
+                        text (an assistant's answer: headings, "Monday: dish", chat skipped). Shared text with 3+ lines
+                        goes here (app.js openShared -> "lifeos:shared" event -> next.js)
   letters.py            Letter photo -> save_letter forced tool (image to the active AI once, never stored) -> items;
                         payments become "Pay £x to ..." to-dos only
   mailtodo.py           Gmail label "Life OS" -> to-do with link; relabel to "Life OS/Added"; seen "mailtodo:<person>"

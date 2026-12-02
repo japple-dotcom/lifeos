@@ -246,6 +246,9 @@ choose it under **Install an update file**.
   "Life OS copy" in Google Sheets on any phone. (Each of us presses Connect again in Settings → Google accounts
   first and ticks Google Drive.)
 - **Google things missing**: Settings → Google accounts → Reconnect.
+- **A plan from the Gemini app** (dinners for the week, a packing list, jobs for the weekend): tap Share under
+  Gemini's answer and pick Life OS. It comes in sorted (dinners into the meal plan, shopping, to-dos) for you to
+  check, then Add these.
 - **To-dos that are in Google Tasks but not in Life OS**: ones already there before Life OS was connected are left
   alone. Settings → Gemini and Google apps → **Bring in what's already in my Google Tasks** sorts them in. Your
   other Google lists are in To-do → Lists, under My own lists.

@@ -158,3 +158,88 @@ def test_spreadsheet_routes(svc):
     tab = TestClient(create_app(svc, run_scheduler=False))
     assert tab.post("/api/login", json={"key": "test-key", "person": "kids"}).status_code == 200
     assert tab.get("/api/sheet-copy").status_code == 401
+
+
+GEMINI_PLAN = """Here's a simple, family-friendly dinner plan for the week!
+
+**Monday:** Chicken fajitas with peppers and onions
+**Tuesday:** Spaghetti bolognese – a classic everyone loves
+**Wednesday:** Salmon traybake with new potatoes
+**Thursday:** Sausage and bean casserole
+**Friday:** Homemade pizza night
+
+### Shopping list
+* Chicken breasts (4)
+* 3 peppers
+* Spaghetti
+* Salmon fillets
+* Sun-dried tomatoes (optional)
+* Pizza bases
+
+Enjoy your meals! Would you like recipes for any of these?"""
+
+
+def test_a_shared_gemini_meal_plan_becomes_dinners_and_shopping(svc):
+    from lifeos import braindump, household
+    household_svc(svc)
+    today = braindump._today(svc)
+    r = braindump.split(svc, None, GEMINI_PLAN)
+    dinners = [(i["text"], i["date"]) for i in r["items"] if i["kind"] == "dinner"]
+    assert dinners == [("Chicken fajitas with peppers and onions", braindump._next("mon", today)),
+                       ("Spaghetti bolognese", braindump._next("tue", today)),
+                       ("Salmon traybake with new potatoes", braindump._next("wed", today)),
+                       ("Sausage and bean casserole", braindump._next("thu", today)),
+                       ("Homemade pizza night", braindump._next("fri", today))]
+    shopping = [i["text"] for i in r["items"] if i["kind"] == "shopping"]
+    assert shopping == ["Chicken breasts (4)", "3 peppers", "Spaghetti", "Salmon fillets", "Sun-dried tomatoes",
+                        "Pizza bases"]
+    assert not [i for i in r["items"] if i["kind"] in ("todo", "event")]  # no chat turned into jobs
+    saved = braindump.save_items(svc, "me", r["items"], "shared note")
+    assert sum(1 for a in saved["added"] if a["kind"] == "dinner") == 5
+    plan = {m["day"]: m["dinner"] for m in household.week_meals(svc)}
+    assert plan[braindump._next("tue", today)] == "Spaghetti bolognese"
+    assert "Pizza bases" in [t["title"] for t in svc.google.get().list_tasks("Shopping")]
+
+
+def test_day_on_its_own_line_ingredients_under_it_and_dinners_with_no_day(svc):
+    from lifeos import braindump, household
+    household_svc(svc)
+    today = braindump._today(svc)
+    text = """## Dinners this week
+Saturday
+Fish pie
+- 400g fish pie mix
+- Mashed potato
+- Bake at 200C for 30 minutes until golden on top
+Sunday
+Roast chicken
+## Other dinner ideas
+- Veggie chilli
+- Jacket potatoes
+## To do
+- Defrost the chicken on Saturday night"""
+    items = braindump.split(svc, None, text)["items"]
+    got = [(i["kind"], i["text"], i["date"]) for i in items]
+    assert ("dinner", "Fish pie", braindump._next("sat", today)) in got
+    assert ("dinner", "Roast chicken", braindump._next("sun", today)) in got
+    assert ("shopping", "400g fish pie mix", "") in got and ("shopping", "Mashed potato", "") in got
+    assert not any("Bake at" in t for _, t, _ in got)  # cooking steps left out
+    assert ("dinner", "Veggie chilli", "") in got and ("dinner", "Jacket potatoes", "") in got
+    assert any(k == "todo" and t.startswith("Defrost the chicken") for k, t, _ in got)
+    saved = braindump.save_items(svc, "me", [i for i in items if i["kind"] == "dinner"], "shared note")
+    days = {a["text"]: a["date"] for a in saved["added"]}
+    assert days["Veggie chilli"] and days["Jacket potatoes"]  # no day given: the next free evenings
+    assert len(set(days.values())) == 4
+    plan = {m["day"]: m["dinner"] for m in household.week_meals(svc, days=14)}
+    assert plan[days["Veggie chilli"]] == "Veggie chilli"
+
+
+def test_lists_that_arent_about_food_keep_the_usual_rules(svc):
+    from lifeos import braindump
+    household_svc(svc)
+    text = "Things for this week:\n- Monday: dentist at 3pm\n- Renew the car tax\n- We need bin bags and kitchen roll"
+    got = {(i["kind"], i["text"]) for i in braindump.split(svc, None, text)["items"]}
+    assert ("event", "Monday: dentist at 3pm") in got and ("todo", "Renew the car tax") in got
+    assert ("shopping", "bin bags") in got and ("shopping", "kitchen roll") in got
+    assert not any(k == "dinner" for k, _ in got)
+    assert braindump.structured(svc, "Book the MOT, buy milk") is None  # not laid out: the plain rules
