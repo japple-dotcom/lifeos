@@ -724,14 +724,17 @@ def test_rules_sort_when_ai_unavailable(svc):
 def test_repeating_todo_comes_back(svc):
     from lifeos import todos
     _todo_svc(svc)
+    from datetime import date, timedelta
+    due = date.today() + timedelta(days=10)  # a date still ahead whenever the tests run
     t = todos.normalise(svc, {"title": "Service the boiler", "category": "Home maintenance", "priority": 3,
-                              "timescale": "this_month", "due": "2026-12-01", "effort_min": 60,
+                              "timescale": "this_month", "due": due.isoformat(), "effort_min": 60,
                               "recurrence": "yearly"}, "boiler")
     r = todos.file_todo(svc, t)
     done = todos.complete_todo(svc, "Home maintenance", r["id"], by="me")
-    assert done["next_due"] == "2027-12-01"
+    nxt_due = due.replace(year=due.year + 1) if not (due.month == 2 and due.day == 29) else date(due.year + 1, 2, 28)
+    assert done["next_due"] == nxt_due.isoformat()
     nxt = todos.list_todos(svc)[0]
-    assert nxt["title"] == "Service the boiler" and nxt["due"] == "2027-12-01" and nxt["recurrence"] == "yearly"
+    assert nxt["title"] == "Service the boiler" and nxt["due"] == nxt_due.isoformat() and nxt["recurrence"] == "yearly"
 
 
 def test_project_steps_progress_and_finish(svc):
@@ -1829,9 +1832,10 @@ class GeminiServerError(Exception):
 class FlakyGemini(ScriptedGemini):
     def __init__(self, replies, failures):
         super().__init__(replies)
-        self.failures = list(failures)
+        self.failures, self.tried = list(failures), []
 
     def _gen(self, model, contents, config):
+        self.tried.append(model)
         if self.failures:
             raise self.failures.pop(0)
         return super()._gen(model, contents, config)
@@ -1839,20 +1843,34 @@ class FlakyGemini(ScriptedGemini):
 
 def test_gemini_server_errors_are_tried_again_without_running_tools_twice(svc, monkeypatch):
     from lifeos import aierrors, providers
-    monkeypatch.setattr(providers, "GEMINI_RETRY_WAITS", (0, 0))
+    monkeypatch.setattr(providers, "GEMINI_RETRY_WAITS", (0,))
     gem = FlakyGemini([[g_call("add_task", {"list_name": "Shopping", "title": "Eggs"})], [types.Part(text="Added.")]],
                       [GeminiServerError(503)])
     agent = Agent(svc, provider=GeminiProvider(client=gem, model="m", model_deep="m"))
     assert agent.run("add eggs") == "Added."
     assert [t[:2] for t in svc.google.me.tasks] == [("Shopping", "Eggs")]  # once
-    # Three server errors in a row: give up, and say what Google said.
-    gem = FlakyGemini([], [GeminiServerError(500, "An internal error has occurred")] * 3)
+    # The chosen model stays busy: the fallback models are tried (each has its own capacity), and the rest of that
+    # conversation stays on the one that answered.
+    gem = FlakyGemini([[g_call("add_task", {"list_name": "Shopping", "title": "Bread"})], [types.Part(text="Added.")]],
+                      [GeminiServerError(503)] * 2)
+    p = GeminiProvider(client=gem, model="gemini-3.8-flash", model_deep="gemini-3.8-flash")
+    assert Agent(svc, provider=p).run("add bread") == "Added."
+    assert gem.tried == ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.7-flash"]
+    assert p.used == "gemini-3.7-flash"
+    # All of them busy: give up, and say what Google said and which models were tried.
+    gem = FlakyGemini([], [GeminiServerError(503, "This model is currently experiencing high demand")] * 6)
     with pytest.raises(GeminiServerError) as e:
-        GeminiProvider(client=gem, model="m").chat("s", [], "plan dinners", lambda n, a: ("", False))
-    assert gem.failures == []
+        GeminiProvider(client=gem, model="gemini-3.8-flash").chat("s", [], "plan dinners", lambda n, a: ("", False))
+    assert gem.failures == [] and len(gem.tried) == 6
     text = aierrors.explain(e.value, "gemini")
-    assert text.startswith("Gemini had a problem on its side (500: An internal error has occurred). Life OS tried three")
+    assert text.startswith("Gemini had a problem on its side (503: This model is currently experiencing high demand). "
+                           "Life OS tried 3 Gemini models (gemini-3.8-flash, gemini-3.7-flash, gemini-3.5-flash-lite).")
     assert "choose another Gemini model" in text
+    # With no fallbacks: twice on the one model.
+    gem = FlakyGemini([], [GeminiServerError(500, "An internal error has occurred")] * 2)
+    with pytest.raises(GeminiServerError) as e:
+        GeminiProvider(client=gem, model="m", fallbacks=()).chat("s", [], "x", lambda n, a: ("", False))
+    assert "Life OS tried twice." in aierrors.explain(e.value, "gemini") and len(gem.tried) == 2
     # A request Gemini turns down is not repeated.
     bad = GeminiServerError(400, "Invalid argument")
     gem = FlakyGemini([[types.Part(text="never")]], [bad])

@@ -51,7 +51,9 @@ QR codes are drawn in the browser by `web/qrdraw.js` from rows of 0/1 the server
 lifeos/                 the service
   app.py                FastAPI app factory create_app(); all HTTP routes (/api/* for the app, key routes for scripts/HA)
   agent.py              Agent: system prompt + one provider + tool execution through the safety policy
-  providers.py          ClaudeProvider / GeminiProvider: same chat(system, tools, prompt, on_tool, ...) interface
+  providers.py          ClaudeProvider / GeminiProvider: same chat(system, tools, prompt, on_tool, ...) interface;
+                        Gemini 5xx: one retry, then GEMINI_FALLBACKS models (sticky for the rest of that chat), simple
+                        schemas (gemini_schema: no empty params, open-ended objects as JSON text)
   tools.py              Tool registry (JSON schema + handler + policy ALLOW/APPROVE/DENY); Services dataclass
   approvals.py          Approval queue: describe, signed approve/reject links, expiry, run-once
   todos.py              Smart to-dos: AI triage (save_triage tool) with rule fallback, buckets, recurrence, projects, Inbox sweep

@@ -6,6 +6,7 @@ Skipped automatically when Playwright or Chrome isn't installed. To run:
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -422,6 +423,33 @@ def test_installable_and_opens_offline(base_url, browser):
     page.get_by_role("heading", level=1).wait_for()
     assert "Life OS" in page.title()
     ctx.set_offline(False)
+    ctx.close()
+
+
+def test_ask_error_stays_in_the_conversation(base_url, browser):
+    """A long assistant error (Gemini busy) is kept in the conversation with Try again, not a toast that fades."""
+    url, svc = base_url
+    ctx, page = _phone(browser)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _sign_in(page, url, "Joe")
+    page.get_by_role("link", name="Ask").click()
+    busy = ("Gemini had a problem on its side (503: This model is currently experiencing high demand). Life OS tried "
+            "3 Gemini models.")
+    page.route("**/api/ask", lambda route: route.fulfill(status=503, content_type="application/json",
+                                                           body=json.dumps({"detail": busy})))
+    page.get_by_label("Your message").fill("What's on tomorrow?")
+    page.get_by_role("button", name="Send").click()
+    alert = page.locator("#chat .msg.error")
+    alert.filter(has_text="Life OS tried 3 Gemini models").wait_for()
+    page.wait_for_timeout(8000)  # longer than any toast
+    assert alert.is_visible()
+    page.unroute("**/api/ask")
+    page.get_by_role("button", name="Try again: What's on tomorrow?").click()
+    page.locator("#chat .msg.ai:not(.error):not(.thinking)").last.wait_for()
+    assert page.locator("#chat .msg.error").count() == 0
+    assert page.locator("#chat .msg.me").filter(has_text="What's on tomorrow?").count() == 1
+    assert errors == []
     ctx.close()
 
 

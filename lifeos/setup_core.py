@@ -22,7 +22,7 @@ PLACEHOLDER = re.compile(r"^(|change-me.*|.*\.\.\.)$")
 EDITABLE = {"LIFEOS_PROVIDER", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "LIFEOS_PUBLIC_URL", "HA_URL", "HA_TOKEN",
             "DVLA_API_KEY", "OCTOPUS_TARIFF", "GEMINI_MODEL", "GEMINI_MODEL_DEEP", "MOT_CLIENT_ID", "MOT_CLIENT_SECRET",
             "MOT_API_KEY", "MOT_TOKEN_URL"}
-GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash"]
+GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
 
 
 def read_env(path: Path | None = None) -> dict[str, str]:

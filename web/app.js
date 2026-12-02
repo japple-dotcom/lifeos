@@ -1301,7 +1301,7 @@
   async function send(text) {
     text = text.trim();
     if (!text) { toast("Type or say something first.", true); $("#ask-input").focus(); return; }
-    addMsg("You", text, "me");
+    const mine = addMsg("You", text, "me");
     $("#suggestions").hidden = true;  // keep the screen uncluttered once the conversation starts
     $("#new-chat").hidden = false;
     $("#ask-input").value = "";
@@ -1313,7 +1313,15 @@
         thinking.remove();
         addMsg(`Life OS (${cap(r.ai)})`, r.reply, "ai");
         speak(r.reply);
-      } catch (e) { thinking.remove(); throw e; }
+      } catch (e) {
+        thinking.remove();
+        if (e instanceof AuthError) throw e;
+        // Kept in the conversation (a toast goes too soon for a long message), with a way to send it again
+        const m = addMsg("Life OS", e.message, "ai error");
+        m.setAttribute("role", "alert");
+        m.append(el("button", { type: "button", class: "btn btn-secondary btn-small", text: "Try again",
+          "aria-label": `Try again: ${text}`, onclick: () => { mine.remove(); m.remove(); send(text); } }));
+      }
     });
     chat.removeAttribute("aria-busy");
   }

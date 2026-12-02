@@ -12,7 +12,10 @@ from collections.abc import Callable
 
 ToolCallback = Callable[[str, dict], "tuple[str, bool]"]
 MAX_STEPS = 15
-GEMINI_RETRY_WAITS = (3, 8)  # seconds before trying again when Gemini answers with a server error (500-504)
+GEMINI_RETRY_WAITS = (3,)  # seconds before trying the same model again when Gemini answers with a server error (5xx)
+# When the chosen model stays busy ("this model is currently experiencing high demand"), these are tried next: each
+# Gemini model has its own capacity. GEMINI_FALLBACK_MODELS in .env changes them (comma-separated, or "none").
+GEMINI_FALLBACKS = ("gemini-3.7-flash", "gemini-3.5-flash-lite")
 log = logging.getLogger("lifeos.providers")
 STOPPED = "Stopped after too many steps; check the event log."
 
@@ -111,7 +114,8 @@ def from_gemini_args(args: dict, as_json: tuple[str, ...]) -> dict:
 class GeminiProvider:
     name = "gemini"
 
-    def __init__(self, api_key: str = "", model: str = "", model_deep: str = "", client=None):
+    def __init__(self, api_key: str = "", model: str = "", model_deep: str = "", client=None,
+                 fallbacks: tuple[str, ...] | None = None):
         if client is None:
             from google import genai
 
@@ -121,6 +125,8 @@ class GeminiProvider:
             except (ImportError, TypeError, AttributeError):  # an older google-genai without timeouts
                 client = genai.Client(api_key=api_key)
         self.client, self.model, self.model_deep = client, model, model_deep
+        self.fallbacks = tuple(GEMINI_FALLBACKS if fallbacks is None else fallbacks)
+        self.used = ""  # the model that answered last (it can be a fallback)
 
     supports_web_search = False  # Gemini: product suggestions link to an Amazon search instead of a page
 
@@ -143,8 +149,9 @@ class GeminiProvider:
                     for h in (history or [])]
         parts = [types.Part.from_bytes(data=image[0], mime_type=image[1])] if image else []
         contents.append(types.Content(role="user", parts=parts + [types.Part(text=prompt)]))
+        model = self.model_deep if deep else self.model
         for _ in range(MAX_STEPS):
-            resp = self._generate(model=self.model_deep if deep else self.model, contents=contents, config=config)
+            resp, model = self._generate(model, contents=contents, config=config)  # stays on a fallback once used
             if not resp.candidates or resp.candidates[0].content is None:
                 return "The AI returned no answer (possibly blocked by a safety filter)."
             reply = resp.candidates[0].content
@@ -169,20 +176,33 @@ class GeminiProvider:
         return STOPPED
 
 
-    def _generate(self, **kw):
+    def _generate(self, model: str, **kw):
         """generate_content, tried again after a pause when Gemini has a passing problem on its side (a 5xx, such as
-        "the model is overloaded"); the Claude client already does this itself. Tools are never run twice: only the
-        request to Gemini is repeated."""
-        for wait in (*GEMINI_RETRY_WAITS, None):
-            try:
-                return self.client.models.generate_content(**kw)
-            except Exception as e:
-                code = next((v for v in (getattr(e, a, None) for a in ("code", "status_code")) if isinstance(v, int)), 0)
-                if code < 500 or wait is None:
-                    raise
-                log.warning("Gemini server error %s, trying again in %ss: %s", code, wait, str(e)[:200])
-                time.sleep(wait)
-        raise AssertionError("unreachable")
+        "this model is currently experiencing high demand"), then on the fallback models, which have their own
+        capacity. The Claude client retries by itself. Tools are never run twice: only the request to Gemini is
+        repeated. Returns the answer and the model that gave it."""
+        models = [model] + [m for m in self.fallbacks if m and m != model]
+        last = None
+        for i, m in enumerate(models):
+            for wait in (*GEMINI_RETRY_WAITS, None):
+                try:
+                    resp = self.client.models.generate_content(model=m, **kw)
+                    self.used = m
+                    return resp, m
+                except Exception as e:
+                    code = next((v for v in (getattr(e, a, None) for a in ("code", "status_code"))
+                                 if isinstance(v, int)), 0)
+                    if code < 500:
+                        raise
+                    last = e
+                    if wait is None:
+                        break
+                    log.warning("Gemini %s server error %s, trying again in %ss: %s", m, code, wait, str(e)[:200])
+                    time.sleep(wait)
+            if i + 1 < len(models):
+                log.warning("Gemini %s still busy, trying %s", m, models[i + 1])
+        last.models_tried = models  # for the message: which models were tried
+        raise last
 
 
 PROVIDERS = {"claude": ClaudeProvider, "gemini": GeminiProvider}
@@ -190,7 +210,11 @@ PROVIDERS = {"claude": ClaudeProvider, "gemini": GeminiProvider}
 
 def make_provider(name: str, settings) -> ClaudeProvider | GeminiProvider:
     if name == "gemini":
-        return GeminiProvider(settings.gemini_api_key, settings.gemini_model, settings.gemini_model_deep)
+        import os
+        fb = os.environ.get("GEMINI_FALLBACK_MODELS")
+        fallbacks = None if fb is None else tuple(m.strip() for m in fb.split(",") if m.strip() and m.strip() != "none")
+        return GeminiProvider(settings.gemini_api_key, settings.gemini_model, settings.gemini_model_deep,
+                              fallbacks=fallbacks)
     if name == "claude":
         return ClaudeProvider(settings.anthropic_api_key, settings.model, settings.model_deep)
     raise ValueError(f"unknown provider {name!r}; use 'claude' or 'gemini'")

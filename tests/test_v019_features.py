@@ -4,6 +4,7 @@ Settings, and 'this computer' meaning this computer (not a phone coming in throu
 from __future__ import annotations
 
 import json
+import re
 import os
 import stat
 import sys
@@ -508,7 +509,7 @@ def test_v019_screens_ship_with_the_app():
                    'id="google-client"'):
         assert needed in index
     sw = (ROOT / "web" / "sw.js").read_text()
-    assert '"lifeos-shell-v2' in sw and all(f'"{f}"' in sw for f in ("extra.js", "week.html", "week.js", "week.css"))
+    assert re.search(r'"lifeos-shell-v\d+"', sw) and all(f'"{f}"' in sw for f in ("extra.js", "week.html", "week.js", "week.css"))
     extra = (ROOT / "web" / "extra.js").read_text()
     assert ".innerHTML" not in extra and "window.LifeOSExtra" in extra
     assert "window.LifeOSExtra" in (ROOT / "web" / "app.js").read_text()

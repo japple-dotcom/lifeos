@@ -52,7 +52,9 @@ def explain(e: Exception, provider: str = "") -> str:
         return f"{who} turned the request down: {detail[:160]}"
     if code >= 500:
         detail = msg.split("'message': '")[-1].split("'")[0] if "'message': '" in msg else ""
-        tried = " Life OS tried three times." if gem else ""
+        models = getattr(e, "models_tried", None)
+        tried = (f" Life OS tried {len(models)} Gemini models ({', '.join(models)})." if gem and models and len(models) > 1
+                 else " Life OS tried twice." if gem else "")
         why = f" ({code}: {detail[:120].rstrip('.')})" if detail else f" ({code})"
         return (f"{who} had a problem on its side{why}.{tried} Try again in a few minutes"
                 + (", or choose another Gemini model in Settings > Keys and addresses." if gem else "."))

@@ -16,6 +16,11 @@ switched on in Google Cloud.
 left alone; Settings > Gemini and Google apps > **Bring in what's already in my Google Tasks** sorts them into Life
 OS's lists in one go (ones with a date stay where they are). Your other Google Tasks lists now show in To-do > Lists
 under My own lists for everyone, including whoever holds the shared lists.
+**When Gemini is busy.** Google often answers "this model is currently experiencing high demand" (a 503) for one
+model while others are fine, so Life OS now tries the next Gemini model (gemini-3.7-flash, then
+gemini-3.5-flash-lite; GEMINI_FALLBACK_MODELS in .env changes them) and keeps using whichever answered for the rest
+of that request. If they're all busy, the message says which were tried and stays in the Ask conversation with a
+Try again button, instead of a notice that fades away. More Gemini models to choose from in Settings.
 
 ## 0.20.0
 Getting things in faster. **Brain dump** (Today, or "Lots to add?" in Add): type or paste a long ramble and Life OS
