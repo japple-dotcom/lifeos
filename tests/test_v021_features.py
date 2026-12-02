@@ -243,3 +243,16 @@ def test_lists_that_arent_about_food_keep_the_usual_rules(svc):
     assert ("shopping", "bin bags") in got and ("shopping", "kitchen roll") in got
     assert not any(k == "dinner" for k, _ in got)
     assert braindump.structured(svc, "Book the MOT, buy milk") is None  # not laid out: the plain rules
+
+
+def test_a_google_keep_shopping_list_shared_in(svc):
+    """Gemini puts shopping in Google Keep, which Life OS can't read (no Keep access for personal accounts); sharing
+    the Keep list brings it in: the title says it's shopping, ticked items (☑) are left out."""
+    from lifeos import braindump
+    household_svc(svc)
+    keep = "Shopping list:\n☐ Oat milk\n☐ Bin bags\n☑ Eggs\n☐ Fish fingers\n[x] Bread"
+    items = braindump.split(svc, None, keep)["items"]
+    assert [(i["kind"], i["text"]) for i in items] == [("shopping", "Oat milk"), ("shopping", "Bin bags"),
+                                                       ("shopping", "Fish fingers")]
+    weekly = braindump.split(svc, None, "Weekly shop:\n☐ Nappies\n☐ Calpol\n☐ Wipes")["items"]
+    assert {i["kind"] for i in weekly} == {"shopping"}

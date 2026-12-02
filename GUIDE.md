@@ -246,6 +246,8 @@ choose it under **Install an update file**.
   "Life OS copy" in Google Sheets on any phone. (Each of us presses Connect again in Settings → Google accounts
   first and ticks Google Drive.)
 - **Google things missing**: Settings → Google accounts → Reconnect.
+- **Shopping Gemini put in Google Keep**: Life OS can't read Keep, so either say "remind me to buy milk" (that goes
+  through Google Tasks to Shopping), or open the list in Keep, tap ⋮ → Send, and pick Life OS.
 - **A plan from the Gemini app** (dinners for the week, a packing list, jobs for the weekend): tap Share under
   Gemini's answer and pick Life OS. It comes in sorted (dinners into the meal plan, shopping, to-dos) for you to
   check, then Add these.

@@ -26,6 +26,9 @@ pick Life OS: it opens sorted, with the dinners going into the meal plan on thei
 Shopping and any jobs as to-dos, for you to check before anything is added. Gemini's chat ("Here's a plan...",
 "Enjoy!") and cooking steps are left out, and it works even when Life OS's own assistant is busy. Dinners with no day
 take the next evenings with nothing planned. Pasting into "Get it out of your head" does the same.
+**Google Keep shopping lists.** Gemini keeps shopping lists in Google Keep, and Google doesn't let apps read Keep on
+personal accounts. Share the Keep list to Life OS (Keep: ⋮ > Send > Life OS) and its items come in as Shopping; ticked
+ones are left out.
 
 ## 0.20.0
 Getting things in faster. **Brain dump** (Today, or "Lots to add?" in Add): type or paste a long ramble and Life OS

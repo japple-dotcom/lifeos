@@ -91,12 +91,14 @@ _NEED = re.compile(r"(?i)^(?:and\s+)?(?:we\s+|i\s+)?(?:need(?:s)?(?:\s+to\s+buy)
 
 
 # ---------- text shared from another app (an assistant's answer, a recipe, a list) ----------
-_MARK = re.compile(r"^\s*(?:#{1,6}\s*|>\s*|[-*•·▪◦]\s+|\d{1,2}[.)]\s+|\[[ xX]?\]\s*)+")
+_MARK = re.compile(r"^\s*(?:#{1,6}\s*|>\s*|[-*•·▪◦]\s+|\d{1,2}[.)]\s+|\[ ?\]\s*|[☐□▢]\s*)+")
+_TICKED = re.compile(r"^\s*(?:[-*•]\s+)?(?:\[[xX✓✔]\]|[☑☒✓✔✅])")  # a checklist line already done (Google Keep's ☑)
 _CHATTER = re.compile(r"(?i)^(here'?s|here is|here are|sure\b|of course|okay\b|ok\b|absolutely|great\b|certainly|"
                       r"let me know|enjoy|hope |i hope|i've|i have|i can|i'll|would you|do you want|feel free|happy |"
                       r"bon app|tip\b|tips\b|note\b|notes\b|this plan|these meals|this week'?s plan|if you|you can |"
                       r"remember to|all of these|each of these|serves\b)")
-_SHOP_HEAD = re.compile(r"(?i)\b(shopping|grocer(?:y|ies)|ingredients|you'?ll need|to buy|buy list|what to buy|basket)\b")
+_SHOP_HEAD = re.compile(r"(?i)\b(shopping|shop|grocer(?:y|ies)|ingredients|you'?ll need|to buy|buy list|what to buy|"
+                       r"basket|tesco|sainsbury'?s|asda|aldi|lidl|morrisons|waitrose|ocado)\b")
 _MEAL_HEAD = re.compile(r"(?i)\b(dinners?|meal plan|meals|menu|suppers?|evening meals?|week of food|recipes?)\b")
 _TODO_HEAD = re.compile(r"(?i)\b(to[- ]?dos?|tasks|jobs|things to do|checklist|prep|batch cook)\b")
 _DAY = (r"(monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)"
@@ -138,6 +140,8 @@ def structured(svc, text: str) -> list[dict] | None:
     food = bool(_MEAL_HEAD.search(text)) or bool(re.search(r"(?i)\b(cook|dinner|tea|eat|supper)\b", text))
     out, section, pending, found = [], None, "", False
     for raw in lines:
+        if _TICKED.match(raw):
+            continue
         line = _plain(raw)
         if not line:
             continue

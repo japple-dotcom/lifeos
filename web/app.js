@@ -2754,8 +2754,11 @@
     if (!wantsAdd) return;
     let parts = [...new Set(words)];
     const lines = parts.some((p) => p.includes("\n"));
-    if (lines) parts = parts.filter((p) => p !== (q.get("share_title") || "").trim());  // a list: its title is the app's name
-    const text = parts.join(lines ? "\n" : " ");  // keep a shared list's lines apart
+    const title = (q.get("share_title") || "").trim();
+    // A shared list keeps its lines; its title becomes a heading ("Shopping:" from a Google Keep list says what the
+    // lines are; "Gemini:" says nothing and is skipped)
+    if (lines && title && parts.includes(title)) parts = [`${title.replace(/:$/, "")}:`, ...parts.filter((p) => p !== title)];
+    const text = parts.join(lines ? "\n" : " ");
     try { sessionStorage.setItem("lifeos.share", JSON.stringify({ text })); } catch { /* ignore */ }
     history.replaceState(null, "", "/app/" + (location.hash === "#add" ? "#today" : location.hash || "#today"));
   }

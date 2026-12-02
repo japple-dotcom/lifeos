@@ -396,7 +396,7 @@ def test_v020_screens_ship_with_the_app():
                    'id="tomorrow-form"', 'id="mailtodo-run"', 'id="wh-form"'):
         assert needed in index
     sw = (ROOT / "web" / "sw.js").read_text()
-    assert '"lifeos-shell-v31"' in sw
+    assert '"lifeos-shell-v32"' in sw
     for f in ("next.js", "qrdraw.js", "pages.js", "box.html", "box.js", "labels.html", "labels.js", "guest.html",
               "guest.js", "sheets.css"):
         assert f'"{f}"' in sw and (ROOT / "web" / f).exists()

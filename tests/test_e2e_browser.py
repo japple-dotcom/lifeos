@@ -447,6 +447,13 @@ def test_sharing_a_gemini_meal_plan(base_url, browser):
     dialog.get_by_role("button", name="Add these").click()
     dialog.get_by_text("Added 4 things").wait_for()
     assert "Fish pie" in [m["dinner"] for m in svc.store.meals_between("2000-01-01", "2100-01-01")]
+    dialog.get_by_role("button", name="Close").click()
+    # A Google Keep list shared in (Gemini keeps shopping there): the title says it's shopping, ticked ones stay out
+    page.goto(f"{url}/app/?share_title=Shopping&share_text={quote('☐ Oat milk' + chr(10) + '☑ Eggs' + chr(10) + '☐ Bin bags')}")
+    dialog.get_by_role("heading", name=re.compile(r"Found 2")).wait_for()
+    assert dialog.get_by_label("Kind for: Oat milk").input_value() == "shopping"
+    assert dialog.get_by_label("Kind for: Bin bags").input_value() == "shopping"
+    assert dialog.get_by_text("Eggs").count() == 0
     assert errors == []
     ctx.close()
 
