@@ -66,7 +66,8 @@ def start_scheduler(agent) -> BackgroundScheduler:
     # v0.15: car dates weekly, subscription nudges daily, childcare gaps on Sunday evening, appliance cycles every
     # 10 minutes, cheap-time plugs every 5 minutes, and a morning check that whoever's in for a visit still is.
     from . import (adminhour, agenda, away, bins, carcosts, care, cars, childcare, cleaning, deliveries, energy, freezer,
-                   garden, household, mailtodo, meters, money, offsite, party, schoolkit, schoolrun, seasonal, sheetcopy,
+                   garden, household, mailtodo, meters, money, offsite, party, radio, schoolkit, schoolrun, seasonal,
+                   sheetcopy,
                    tomorrow,
                    trades, trips, weeksheet)
     v = agent.svc
@@ -122,7 +123,10 @@ def start_scheduler(agent) -> BackgroundScheduler:
             ("freezer", _safe("freezer", lambda: freezer.monthly(v)), CronTrigger(hour=9, minute=5, timezone=s.tz)),
             # v0.21: the spreadsheet copy in Google Drive, when something's changed
             ("sheet_copy", _safe("spreadsheet copy", lambda: sheetcopy.hourly(v)),
-             CronTrigger(minute=17, timezone=s.tz))):
+             CronTrigger(minute=17, timezone=s.tz)),
+            # v0.22: the radio (songs counted every 5 seconds while a show is on; shows that start by themselves)
+            ("radio", _safe("radio", lambda: radio.tick_all(v)), IntervalTrigger(seconds=5)),
+            ("radio_auto", _safe("radio shows", lambda: radio.auto_tick(v)), CronTrigger(minute="*", timezone=s.tz))):
         sched.add_job(fn, trig, id=job_id, max_instances=1, coalesce=True)
     # Spoken announcements on a Google speaker (voice.announce in settings.yaml), e.g. the brief at 07:15 on weekdays.
     from . import voice

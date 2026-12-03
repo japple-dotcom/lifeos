@@ -1051,3 +1051,39 @@ def test_v020_brain_dump_letter_freezer_boxes_guests_broken_routines(base_url, b
     kp.wait_for_function("document.querySelector('.routine-step[aria-pressed=true]') !== null")
     assert not errors, errors
     kctx.close()
+
+
+def test_v022_radio_settings_and_programmes(base_url, browser):
+    """v0.22 on a phone: Radio settings (Spotify steps, topics), adding a programme that starts before work, its
+    first break, and the Radio dialog from Today (the sample household can't play Spotify, and says so)."""
+    url, svc = base_url
+    ctx, page = _phone(browser)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _sign_in(page, url)
+    page.goto(f"{url}/app/#settings")
+    page.locator("#radio-set-shows li").filter(has_text="Commute").wait_for()
+    assert page.get_by_label("Redirect URI for Spotify").input_value().endswith("/radio/spotify/callback")
+    page.get_by_label("News topics you're interested in").fill("Milton Keynes, NHS")
+    page.get_by_role("button", name="Save radio settings").click()
+    page.locator("#toast").filter(has_text="Radio settings saved").wait_for()
+    page.locator("#radio-set-shows li").filter(has_text="Commute").wait_for()
+    page.get_by_role("button", name="Add a programme").click()
+    page.get_by_label("Programme name").fill("School run")
+    page.get_by_label("When it starts").select_option("work")
+    assert page.locator("#rs-at-field").is_hidden() and page.locator("#rs-before-field").is_visible()
+    page.get_by_label("Minutes before work starts").fill("30")
+    page.get_by_role("checkbox", name="Dinner tonight").check()
+    page.get_by_role("button", name="Hear what the first break would say").click()
+    page.locator("#rs-preview-text").filter(has_text="on Life OS Radio").wait_for()
+    page.get_by_role("button", name="Save programme").click()
+    page.locator("#toast").filter(has_text="School run saved").wait_for()
+    page.locator("#radio-set-shows li").filter(has_text="30 minutes before work").wait_for()
+    # the Radio from Today
+    page.goto(f"{url}/app/#today")
+    page.get_by_role("button", name="Radio", exact=True).click()
+    page.locator("#radio-status").filter(has_text="Nothing's on").wait_for()
+    page.get_by_role("button", name="Play School run").click()
+    page.locator("#toast").filter(has_text="connected").wait_for()  # nobody's Spotify is connected in the sample
+    assert not errors, errors
+    ctx.close()

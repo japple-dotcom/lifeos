@@ -226,6 +226,15 @@ weekdays. To say anything else to Life OS, use Home Assistant's voice assistant:
 Home Assistant Voice speaker set up with Life OS as its conversation agent, just talk: if Life OS asks a question
 back, answer it straight away.
 
+## The radio
+
+Tap **Radio** on Today and press **Play** on a programme: Spotify plays our music and every few songs Life OS
+pauses it for a short break (the time, our day, the weather and the headlines on the topics we chose), then the
+next song starts. On a phone, leave the Radio open (the screen stays on) so the breaks can play; in the car, put
+the phone in its holder with the Radio showing. **News now** has a break straight away, **Music only** stops the
+breaks and **Stop** pauses everything. The Commute programme starts by itself before work on work days; others
+can too (Settings, Radio, Change). Each of us connects our own Spotify once in Settings, Radio.
+
 ## Quiet hours
 
 Between 21:30 and 07:00 ordinary notifications wait and arrive as one summary in the morning. Anything urgent

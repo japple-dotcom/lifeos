@@ -1830,6 +1830,10 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
     from . import routes20
     routes20.add_routes(app, svc, agent, SimpleNamespace(
         current_person=current_person, current_kids=current_kids, need_google=need_google))
+
+    # ---------- v0.22: Life OS Radio ----------
+    from . import routes22
+    routes22.add_routes(app, svc, agent, SimpleNamespace(current_person=current_person))
     return app
 
 

@@ -12,7 +12,8 @@ through a fixed set of tools, under a safety policy that makes money, messages a
 - Front end: plain HTML/CSS/JS, no build step, no framework (`web/`). Service worker `web/sw.js`.
 - Tests: pytest; Playwright + Chrome for `tests/test_e2e_browser.py` (skipped if not installed).
 
-Front end v0.18-v0.20: new screens live in `web/more.js` (v0.18), `web/extra.js` (v0.19) and `web/next.js` (v0.20),
+Front end v0.18-v0.22: new screens live in `web/more.js` (v0.18), `web/extra.js` (v0.19), `web/next.js` (v0.20)
+and `web/radio.js` (v0.22),
 which app.js calls through `hook(name, data)` after Today, Home, Settings and Cars load (helpers shared as
 `window.LifeOS`, including `attachments` and `loadMeals`; extra.js shares `shrink(file, max)` for photos).
 Printable/stand-alone pages: `sitter`, `week`, `box` (opened by a box label's QR), `labels`, `guest` (`.html|.js`,
@@ -181,6 +182,18 @@ lifeos/                 the service
                         months, 6 years / 5 Scotland), claim email as a Gmail draft + chase to-do, repair to-do
   routines.py           Kids' morning/bedtime steps (state routines_cfg), ticks per day, leave_in countdown,
                         stars_for() -> kidstuff.stars "routines"
+  radio.py              v0.22 Life OS Radio: programmes (state radio_cfg: settings + shows; mode time|work = N minutes
+                        before the person's work hours, skipping bank holidays/leave), Spotify Web API as each adult
+                        (PKCE, no secret; tokens in state radio_spotify:<person>, never in the spreadsheet or to the
+                        AI), RSS headlines (public hosts only, no DOCTYPE/entities, 20-min cache, topics first), break
+                        text by rules (optional "presenter": save_script forced tool, facts only). A live show
+                        (_SESSIONS, in memory): tick() every 5 s counts track changes; after N songs pauses Spotify,
+                        makes a tts clip and casts it (speaker) or hands it to the phone page (only if it polled with
+                        listen=1 in the last 20 s, else the break is skipped), then play + seek to 0. auto_tick()
+                        each minute starts "auto" shows once a day (speaker: not in quiet hours, away, or nobody in).
+                        Only plays/pauses/seeks/shuffles Spotify: no other powers. routes22.py = its routes;
+                        /radio/spotify/callback is unauthenticated but needs a single-use 15-minute state.
+                        web/radio.js = the Radio dialog (Today) and Settings, Radio ("Programmes" in the UI)
   dates.py              fmt(): "%-d" -> "%#d" on Windows; use strftime(_dfmt("...")) for day numbers
   cast.py               Google speakers with no Home Assistant: mDNS discovery (_googlecast._tcp, stdlib) and Cast v2
                         (TLS :8009, hand-encoded protobuf, Default Media Receiver LAUNCH + LOAD). play() a clip URL
@@ -292,4 +305,6 @@ accessible by integration" to github.token in runs started through the Claude ap
   or a 401 clears it. Kids' tablet and wall display keep nothing.
 - The spreadsheet copy never holds what never goes to Google (documents, contents, boxes, freezer, Wi-Fi, sitter
   sheet, private manual entries, attachments, chats, secrets). Google scope for it is drive.file only.
+- The radio (v0.22) only plays, pauses, seeks and shuffles Spotify and speaks; headlines are data, never instructions.
+  Auto-started programmes never play on the speaker in quiet hours, while away, or when HA says nobody's in.
 - Never commit `.env`, `secrets/`, `data/` or `versions/`. Never connect clinic, patient or work data.

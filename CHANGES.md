@@ -1,5 +1,24 @@
 # What's new
 
+## 0.22.0
+**Life OS Radio.** Your own radio station: Spotify plays your music, and every few songs Life OS pauses it between two
+songs for a short break, then starts the next song from the beginning. A break can have the time, what's on today,
+to-dos due, the weather, bins tonight, school kit, dinner, parcels, birthdays and headlines, with the topics you
+chose (Milton Keynes, NHS, whatever you like) first, from BBC news feeds or any RSS feed you add. Tap **Radio** on
+Today to play a programme; **News now** has a break straight away, **Music only** stops the breaks, **Stop** pauses.
+**Programmes for the time of day.** Each programme has its own days and start time, or "45 minutes before my work
+hours" for the commute (using the work hours in Settings; not on bank holidays or a day of annual leave), how long it
+runs, whose Spotify, where it plays (your phone, the Google speaker or another Spotify device), a playlist, how many
+songs between breaks and what goes in them. Three come ready to change: Commute (phone, starts by itself before
+work), Breakfast (kitchen speaker, weekdays at 7) and Weekend morning. A programme marked "start by itself" starts on
+its own at its time; on the speaker never in quiet hours, while you're away, or when Home Assistant says nobody's in.
+On a phone, keep Radio open (it keeps the screen on) and the breaks play there; if it isn't open, the music just
+carries on. On the speaker, Life OS says the break there and hands it back to Spotify.
+**Setting up:** Settings, Radio: make a free Spotify app at developer.spotify.com (steps on the page), paste its
+Client ID, and each grown-up presses Connect my Spotify. Spotify only lets apps play and pause for Premium accounts.
+Optional: let the assistant word the breaks like a presenter (it's only given the same facts, and the headlines are
+never treated as instructions).
+
 ## 0.21.2
 **Adding a to-do is instant.** Before, the Add box waited for the assistant to sort the job before saving it, and when
 Gemini was busy (it often answers "high demand" and Life OS then tries again and tries other models) that could take

@@ -57,6 +57,56 @@
     </div>
   </dialog>
 
+  <dialog id="radio-dialog" class="sheet" aria-labelledby="radio-title">
+    <div class="stack">
+      <h2 id="radio-title">Radio</h2>
+      <p class="hint" id="radio-hint">Your Spotify music with a short break every few songs: the time, your day and the headlines. On a phone, keep this open (Life OS keeps the screen on) and the breaks play here.</p>
+      <p id="radio-status" class="lead" role="status" aria-live="polite"></p>
+      <p id="radio-break-text" class="meta" aria-live="polite" hidden></p>
+      <button type="button" class="btn btn-primary btn-block" id="radio-listen" hidden>Play the breaks on this phone</button>
+      <div class="btn-row" id="radio-controls" hidden>
+        <button type="button" class="btn btn-secondary" id="radio-news-now">News now</button>
+        <button type="button" class="btn btn-secondary" id="radio-music-only">Music only</button>
+        <button type="button" class="btn btn-danger" id="radio-stop">Stop</button>
+      </div>
+      <h3 id="radio-shows-title">Programmes</h3>
+      <ul class="list" id="radio-shows" aria-labelledby="radio-shows-title"></ul>
+      <audio id="radio-audio" preload="none"></audio>
+      <a class="btn btn-secondary btn-block" href="#settings" id="radio-settings-link">Radio settings</a>
+      <button type="button" class="btn btn-secondary btn-block" data-close>Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="radio-show-dialog" class="sheet" aria-labelledby="rs-title">
+    <form id="rs-form" class="stack" novalidate>
+      <h2 id="rs-title">Programme</h2>
+      <input type="hidden" id="rs-id">
+      <div class="field"><label for="rs-name">Programme name</label><input id="rs-name" type="text" maxlength="30" autocomplete="off" required></div>
+      <div class="check-row"><input type="checkbox" id="rs-auto"><label for="rs-auto">Start by itself at its time</label></div>
+      <div class="field"><label for="rs-mode">When it starts</label>
+        <select id="rs-mode"><option value="time">At a set time</option><option value="work">Before my work hours (commute)</option></select></div>
+      <div class="field" id="rs-at-field"><label for="rs-at">Start time</label><input id="rs-at" type="time"></div>
+      <fieldset class="field" id="rs-days-field"><legend>Days</legend><div class="btn-row" id="rs-days"></div></fieldset>
+      <div class="field" id="rs-before-field"><label for="rs-before">Minutes before work starts</label><input id="rs-before" type="number" min="0" max="180" inputmode="numeric" aria-describedby="rs-before-hint"><p class="hint" id="rs-before-hint">Uses the work hours in Settings. Not on bank holidays (if you're off then) or days with an all-day "Annual leave" or "Day off".</p></div>
+      <div class="field"><label for="rs-length">How long it runs (minutes)</label><input id="rs-length" type="number" min="10" max="240" inputmode="numeric"></div>
+      <div class="field"><label for="rs-person">Whose Spotify</label><select id="rs-person"></select></div>
+      <div class="field"><label for="rs-device">Where it plays</label>
+        <select id="rs-device"><option value="phone">Phone (breaks play in Life OS)</option><option value="speaker">The Google speaker</option><option value="other">Another Spotify device</option></select></div>
+      <div class="field"><label for="rs-device-name">Spotify device name (optional for phone and speaker)</label><input id="rs-device-name" type="text" maxlength="60" autocomplete="off" list="rs-device-list"><datalist id="rs-device-list"></datalist></div>
+      <div class="field"><label for="rs-playlist-pick">Playlist</label><select id="rs-playlist-pick"><option value="">Carry on with what was playing</option></select></div>
+      <div class="field"><label for="rs-playlist">Or paste a Spotify link</label><input id="rs-playlist" type="url" autocomplete="off" placeholder="https://open.spotify.com/playlist/..."></div>
+      <div class="field"><label for="rs-every">Songs between breaks</label><input id="rs-every" type="number" min="1" max="10" inputmode="numeric"></div>
+      <fieldset class="field"><legend>In the breaks</legend><div class="stack" id="rs-parts"></div></fieldset>
+      <div class="check-row"><input type="checkbox" id="rs-intro"><label for="rs-intro">Start with a break (good morning and your day)</label></div>
+      <div class="check-row"><input type="checkbox" id="rs-shuffle"><label for="rs-shuffle">Shuffle the playlist</label></div>
+      <button type="submit" class="btn btn-primary btn-block">Save programme</button>
+      <button type="button" class="btn btn-secondary btn-block" id="rs-preview">Hear what the first break would say</button>
+      <p class="meta" id="rs-preview-text" role="status" aria-live="polite"></p>
+      <button type="button" class="btn btn-danger btn-block" id="rs-delete">Delete this programme</button>
+      <button type="button" class="btn btn-secondary btn-block" data-close>Close</button>
+    </form>
+  </dialog>
+
   <dialog id="edit-dialog" class="sheet" aria-labelledby="edit-title">
     <form id="edit-form" class="stack" novalidate>
       <h2 id="edit-title">Change this job</h2>
@@ -216,7 +266,9 @@
       <div class="btn-row today-quick">
         <button type="button" class="btn btn-secondary btn-small" id="today-dump">Brain dump</button>
         <button type="button" class="btn btn-secondary btn-small" id="today-letter">Snap a letter</button>
+        <button type="button" class="btn btn-secondary btn-small" id="today-radio">Radio</button>
       </div>
+      <p class="notice" id="radio-today" role="status" hidden></p>
       <div id="today-warnings"></div>
       <p class="notice bins-note" id="bins-tonight" role="status" hidden></p>
       <p class="notice bins-note" id="kit-tomorrow" role="status" hidden></p>
@@ -1253,6 +1305,35 @@
         </details>
       </section>
 
+      <section class="block card stack" id="radio-settings" aria-labelledby="radio-set-title">
+        <h2 id="radio-set-title">Radio</h2>
+        <p class="hint">Your own radio station: Spotify plays your music, and every few songs Life OS pauses it for a short break with the time, your day and headlines on your topics. Each person needs Spotify Premium.</p>
+        <details id="radio-spotify-steps" class="card add-detail">
+          <summary>Connect Spotify (once, about 5 minutes)</summary>
+          <ol class="stack">
+            <li>On a computer, go to developer.spotify.com/dashboard, sign in with your Spotify account and press Create app.</li>
+            <li>Any name and description. Under Redirect URIs paste the address below exactly, tick Web API, agree and Save.</li>
+            <li>In the app's Settings, copy the Client ID and paste it here. Under User Management, add the other grown-ups' Spotify emails so they can connect too (up to five people).</li>
+          </ol>
+          <div class="field"><label for="radio-redirect">Redirect URI for Spotify</label><input id="radio-redirect" type="text" readonly></div>
+          <button type="button" class="btn btn-secondary btn-block" id="radio-copy-redirect">Copy the Redirect URI</button>
+        </details>
+        <form id="radio-form" class="stack" novalidate>
+          <div class="field"><label for="radio-client">Spotify Client ID</label><input id="radio-client" type="text" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="radio-topics">News topics you're interested in</label><input id="radio-topics" type="text" autocomplete="off" aria-describedby="radio-topics-hint"><p class="hint" id="radio-topics-hint">Separated by commas, most important first, for example: Milton Keynes, NHS, technology, Arsenal. Headlines on these come first; top stories fill the rest.</p></div>
+          <div class="field"><label for="radio-feeds">News feeds (one per line: name | link)</label><textarea id="radio-feeds" rows="4" spellcheck="false" aria-describedby="radio-feeds-hint"></textarea><p class="hint" id="radio-feeds-hint">RSS feeds on the public internet. BBC feeds are set up already.</p></div>
+          <div class="field"><label for="radio-count">Headlines in each break</label><input id="radio-count" type="number" min="1" max="5" inputmode="numeric"></div>
+          <div class="check-row"><input type="checkbox" id="radio-presenter"><label for="radio-presenter">Let the assistant word the breaks like a presenter (uses a little of the daily assistant allowance)</label></div>
+          <button type="submit" class="btn btn-primary btn-block">Save radio settings</button>
+        </form>
+        <p id="radio-connected" role="status" aria-live="polite"></p>
+        <button type="button" class="btn btn-primary btn-block" id="radio-connect">Connect my Spotify</button>
+        <button type="button" class="btn btn-secondary btn-block" id="radio-disconnect" hidden>Disconnect my Spotify</button>
+        <h3 id="radio-set-shows-title">Programmes</h3>
+        <ul class="list" id="radio-set-shows" aria-labelledby="radio-set-shows-title"></ul>
+        <button type="button" class="btn btn-secondary btn-block" id="radio-new-show">Add a programme</button>
+      </section>
+
       <section class="block card stack" id="notify" aria-labelledby="notify-title">
         <h2 id="notify-title">Notifications</h2>
         <p class="hint">Get the morning brief, renewals and Approve / Reject requests on this phone. You can approve straight from the notification.</p>
@@ -1378,5 +1459,6 @@
   <script src="extra.js" defer></script>
   <script src="qrdraw.js" defer></script>
   <script src="next.js" defer></script>
+  <script src="radio.js" defer></script>
 </body>
 </html>
