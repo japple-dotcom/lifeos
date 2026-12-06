@@ -47,7 +47,10 @@ def plan(svc, today: date | None = None, skip: int = 0) -> dict:
     slots = scheduling.free_slots(svc, 60, count=6 + skip, notice_days=1, horizon_days=7, hours=scheduling.DIY_HOURS,
                                   people=adults or None, one_per_day=True) if svc.google else []
     slot = slots[skip] if len(slots) > skip else None
-    return {"jobs": jobs, "slot": slot, "booked": svc.store.get_state(f"admin_hour:{_week(today)}", "")}
+    booked = svc.store.get_state(f"admin_hour:{_week(today)}", "")
+    if not booked and today.weekday() == 6:  # on Sunday the suggestion is for the week starting tomorrow
+        booked = svc.store.get_state(f"admin_hour:{_week(today + timedelta(days=1))}", "")
+    return {"jobs": jobs, "slot": slot, "booked": booked}
 
 
 def _week(d: date) -> str:

@@ -403,3 +403,22 @@ def test_radio_ships_with_the_app():
     import re
     assert int(re.search(r'"lifeos-shell-v(\d+)"', sw).group(1)) >= 34 and '"radio.js"' in sw
     assert '"radio.js", window.LifeOSRadio' in (root / "web" / "app.js").read_text()
+
+
+def test_a_programme_can_pick_a_playlist_at_random(svc, monkeypatch):
+    ready(svc)
+    connect(svc)
+    patch_audio(monkeypatch, [])
+    pool = ["spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "https://open.spotify.com/playlist/1LTcdfraDf3OyWjqerfPa1?si=x"]
+    show = radio.save_show(svc, {"name": "Mix", "days": ["mon"], "device": "phone", "parts": ["time"], "intro": False,
+                                 "playlists": pool + [pool[0]]})
+    assert show["playlists"] == ["spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "spotify:playlist:1LTcdfraDf3OyWjqerfPa1"]
+    seen = set()
+    for _ in range(40):
+        radio._SESSIONS.clear()
+        sp = FakeSpotify()
+        radio.start(svc, "me", show["id"], sp=sp)
+        seen.add(next(c[2] for c in sp.calls if c[0] == "play"))
+    assert seen == set(show["playlists"])
+    with pytest.raises(radio.RadioError):
+        radio.save_show(svc, {"name": "Bad", "days": ["mon"], "parts": ["time"], "playlists": ["https://evil.example/x"]})

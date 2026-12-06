@@ -215,6 +215,7 @@
     $("#rs-parts").replaceChildren(...Object.entries(info.parts).map(([k, label]) => el("span", { class: "check-row" },
       el("input", { type: "checkbox", id: `rs-part-${k}`, value: k, checked: s.parts.includes(k) || null }),
       el("label", { for: `rs-part-${k}`, text: label }))));
+    drawPool([], s.playlists || []);
     const pick = $("#rs-playlist-pick");
     pick.replaceChildren(el("option", { value: "", text: "Carry on with what was playing" }));
     if (s.playlist) pick.append(el("option", { value: s.playlist, text: "The saved playlist", selected: true }));
@@ -227,11 +228,21 @@
           if (p.uri === s.playlist) { pick.querySelector(`option[value="${CSS.escape(p.uri)}"]`).textContent = p.name; continue; }
           pick.append(el("option", { value: p.uri, text: p.name }));
         }
+        drawPool(r.playlists, s.playlists || []);
       });
       quiet(api("/api/radio/devices")).then((r) => {
         if (r) $("#rs-device-list").replaceChildren(...r.devices.map((d) => el("option", { value: d.name })));
       });
     }
+  }
+  function drawPool(playlists, ticked) {
+    const box = $("#rs-pool");
+    const known = new Set(playlists.map((p) => p.uri));
+    const items = [...playlists, ...ticked.filter((u) => !known.has(u)).map((u) => ({ uri: u, name: "A saved playlist" }))];
+    $("#rs-pool-field").hidden = !items.length;
+    box.replaceChildren(...items.map((p, i) => el("span", { class: "check-row" },
+      el("input", { type: "checkbox", id: `rs-pool-${i}`, value: p.uri, checked: ticked.includes(p.uri) || null }),
+      el("label", { for: `rs-pool-${i}`, text: p.name }))));
   }
   $("#radio-new-show").addEventListener("click", (ev) => { if (info) editShow(null, ev.currentTarget); });
   function formShow() {
@@ -241,6 +252,7 @@
       days: [...$("#rs-days").querySelectorAll("input:checked")].map((i) => i.value),
       person: $("#rs-person").value, device: $("#rs-device").value, device_name: $("#rs-device-name").value.trim(),
       playlist: $("#rs-playlist").value.trim() || $("#rs-playlist-pick").value, every: Number($("#rs-every").value) || 3,
+      playlists: [...$("#rs-pool").querySelectorAll("input:checked")].map((i) => i.value),
       parts: [...$("#rs-parts").querySelectorAll("input:checked")].map((i) => i.value),
       intro: $("#rs-intro").checked, shuffle: $("#rs-shuffle").checked };
   }

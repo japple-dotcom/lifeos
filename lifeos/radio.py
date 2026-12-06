@@ -198,6 +198,24 @@ def playlist_uri(text: str) -> str:
     raise RadioError("Paste a Spotify playlist, album or artist link (Share, Copy link), or choose one of your playlists.")
 
 
+def _pool(raw) -> list[str]:
+    """Playlists to pick one from at random each time a programme starts (up to 30)."""
+    out = []
+    for item in raw or []:
+        uri = playlist_uri(str(item or ""))
+        if uri and uri not in out:
+            out.append(uri)
+    if len(out) > 30:
+        raise RadioError("Pick up to 30 playlists to choose from at random.")
+    return out
+
+
+def pick_context(show: dict) -> str:
+    """The playlist for this time: one of the ticked ones at random, else the single playlist."""
+    pool = show.get("playlists") or []
+    return secrets.choice(pool) if pool else show.get("playlist", "")
+
+
 def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:30] or "show"
 
@@ -240,6 +258,7 @@ def save_show(svc, body: dict) -> dict:
     show = {"name": name, "auto": bool(body.get("auto")), "mode": mode, "before": before, "at": at, "days": days,
             "length": length, "person": person, "device": device, "device_name": device_name,
             "playlist": playlist_uri(str(body.get("playlist") or "")), "every": every, "parts": parts,
+            "playlists": _pool(body.get("playlists")),
             "intro": bool(body.get("intro", True)), "shuffle": bool(body.get("shuffle", True))}
     all_shows = shows(svc)
     sid = str(body.get("id") or "")
@@ -863,7 +882,7 @@ def start(svc, person: str, show_id: str, sp: Spotify | None = None, auto: bool 
          "device_id": dev["id"], "device_name": dev["name"], "every": int(show.get("every") or 3), "songs": 0,
          "breaks": 0, "missed": 0, "state": "playing", "last_track": None, "said": set(), "started": now,
          "ends": now + int(show.get("length") or 45) * 60, "ends_text": ends.strftime("%H:%M"), "break": None,
-         "ready": None, "listener_at": now if not auto else 0, "fails": 0, "context": show.get("playlist", ""),
+         "ready": None, "listener_at": now if not auto else 0, "fails": 0, "context": pick_context(show),
          "need_context": True, "mid_song": False, "auto": auto}
     with _LOCK:
         old = _SESSIONS.get(owner)

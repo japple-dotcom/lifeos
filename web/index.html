@@ -95,6 +95,7 @@
       <div class="field"><label for="rs-device-name">Spotify device name (optional for phone and speaker)</label><input id="rs-device-name" type="text" maxlength="60" autocomplete="off" list="rs-device-list"><datalist id="rs-device-list"></datalist></div>
       <div class="field"><label for="rs-playlist-pick">Playlist</label><select id="rs-playlist-pick"><option value="">Carry on with what was playing</option></select></div>
       <div class="field"><label for="rs-playlist">Or paste a Spotify link</label><input id="rs-playlist" type="url" autocomplete="off" placeholder="https://open.spotify.com/playlist/..."></div>
+      <fieldset class="field" id="rs-pool-field"><legend>Or pick one of these at random each time</legend><p class="hint" id="rs-pool-hint">Tick two or more. Each time the programme starts it plays one of them, chosen at random. Ticked playlists win over the one above.</p><div class="stack" id="rs-pool"></div></fieldset>
       <div class="field"><label for="rs-every">Songs between breaks</label><input id="rs-every" type="number" min="1" max="10" inputmode="numeric"></div>
       <fieldset class="field"><legend>In the breaks</legend><div class="stack" id="rs-parts"></div></fieldset>
       <div class="check-row"><input type="checkbox" id="rs-intro"><label for="rs-intro">Start with a break (good morning and your day)</label></div>

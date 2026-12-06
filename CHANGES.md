@@ -1,5 +1,11 @@
 # What's new
 
+## 0.23.3
+**Radio: a different playlist each time.** When you change a programme you can tick several of your playlists under
+"Or pick one of these at random each time". Every time the programme starts it plays one of them, chosen at random
+(songs still shuffled if Shuffle is on).
+Fixed: on a Sunday, the life admin hour now sees an hour already booked for the coming week.
+
 ## 0.23.2
 **Saved settings now take effect straight away.** Changing the address for phones, a key or the Gemini model in
 Settings > Keys and addresses and pressing Save and restart used to keep the old value until Life OS was quit and
