@@ -204,6 +204,8 @@
     $("#rs-at").value = s.at;
     $("#rs-before").value = s.before;
     $("#rs-fit").checked = !!s.fit;
+    $("#rs-this-device-row").hidden = !s.device_id;
+    $("#rs-this-device").checked = !!s.device_id;
     $("#rs-commute-days").replaceChildren(...info.days.map((d) => el("span", { class: "field" },
       el("label", { for: `rs-commute-${d}`, text: `${DAY_SHORT[d]} minutes` }),
       el("input", { id: `rs-commute-${d}`, type: "number", min: "0", max: "180", inputmode: "numeric", "data-day": d,
@@ -265,7 +267,8 @@
       parts: [...$("#rs-parts").querySelectorAll("input:checked")].map((i) => i.value),
       fit: $("#rs-fit").checked,
       before_days: Object.fromEntries([...$("#rs-commute-days").querySelectorAll("input")].filter((i) => i.value !== "").map((i) => [i.dataset.day, Number(i.value)])),
-      intro: $("#rs-intro").checked, shuffle: $("#rs-shuffle").checked };
+      intro: $("#rs-intro").checked, shuffle: $("#rs-shuffle").checked,
+      device_id: $("#rs-this-device").checked ? (editing && editing.device_id) || "" : "" };
   }
   $("#rs-form").addEventListener("submit", (ev) => {
     ev.preventDefault();

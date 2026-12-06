@@ -1,5 +1,10 @@
 # What's new
 
+## 0.23.5
+**Radio: the right phone when two have the same name.** A programme can remember one exact Spotify device, so with a
+shared Spotify account it starts on your phone, not one with the same name. If that phone isn't open in Spotify,
+the programme doesn't start on another phone; you get a message instead.
+
 ## 0.23.4
 **Radio: commutes that change by the day.** A programme that starts before work can have its own commute minutes for
 each day (blank days use the usual), and can last exactly as long as the commute. New: **Commute home**, which starts

@@ -244,6 +244,9 @@ def save_show(svc, body: dict) -> dict:
     if device not in ("phone", "speaker", "other"):
         raise RadioError("Choose where the programme plays.")
     device_name = " ".join(str(body.get("device_name") or "").split())[:60]
+    device_id = str(body.get("device_id") or "").strip()
+    if device_id and not re.fullmatch(r"[0-9A-Za-z]{16,64}", device_id):
+        raise RadioError("That isn't a Spotify device.")
     if device == "other" and not device_name:
         raise RadioError("Type the Spotify device's name (as the Spotify app shows it).")
     parts = [p for p in PARTS if p in (body.get("parts") or [])]
@@ -272,6 +275,7 @@ def save_show(svc, body: dict) -> dict:
         raise RadioError("Have a break every 1 to 10 songs.")
     show = {"name": name, "auto": bool(body.get("auto")), "mode": mode, "before": before, "at": at, "days": days,
             "length": length, "before_days": before_days, "fit": bool(body.get("fit")), "person": person, "device": device, "device_name": device_name,
+            "device_id": device_id,
             "playlist": playlist_uri(str(body.get("playlist") or "")), "every": every, "parts": parts,
             "playlists": _pool(body.get("playlists")),
             "intro": bool(body.get("intro", True)), "shuffle": bool(body.get("shuffle", True))}
@@ -552,6 +556,13 @@ def pick_device(svc, show: dict, devices: list[dict]) -> dict | None:
         name = name.lower().strip()
         return (next((d for d in devices if d["name"].lower() == name), None)
                 or next((d for d in devices if name and name in d["name"].lower()), None))
+    if show.get("device_id"):
+        # Remembered by Spotify's own id: two phones on one account can have the same name.
+        exact = next((d for d in devices if d["id"] == show["device_id"]), None)
+        if exact:
+            return exact
+        if show.get("device") == "phone":
+            return None
     kind = show.get("device")
     if kind == "phone":
         phones = [d for d in devices if d["type"].lower() == "smartphone"]

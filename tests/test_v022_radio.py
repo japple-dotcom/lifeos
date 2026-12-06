@@ -443,3 +443,16 @@ def test_commute_minutes_by_day_and_the_commute_home(svc):
     assert radio.length_for({**home, "fit": False, "length": 60}, tue) == 60
     with pytest.raises(radio.RadioError):
         radio.save_show(svc, {**commute, "before_days": {"mon": 999}})
+
+
+def test_a_remembered_phone_wins_over_one_with_the_same_name(svc):
+    household_svc(svc)
+    devices = [{"id": "aaaaaaaaaaaaaaaaaaaa", "name": "Pixel 10", "type": "Smartphone", "active": True},
+               {"id": "bbbbbbbbbbbbbbbbbbbb", "name": "Pixel 10", "type": "Smartphone", "active": False}]
+    show = radio.save_show(svc, {"name": "Drive", "days": ["mon"], "device": "phone", "device_name": "Pixel 10",
+                                 "device_id": "bbbbbbbbbbbbbbbbbbbb", "parts": ["time"]})
+    assert radio.pick_device(svc, show, devices)["id"] == "bbbbbbbbbbbbbbbbbbbb"
+    assert radio.pick_device(svc, show, devices[:1]) is None  # never someone else's phone instead
+    assert radio.pick_device(svc, {**show, "device_id": ""}, devices)["id"] == "aaaaaaaaaaaaaaaaaaaa"
+    with pytest.raises(radio.RadioError):
+        radio.save_show(svc, {**show, "device_id": "not an id!"})
