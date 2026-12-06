@@ -103,3 +103,34 @@ def test_sign_in_a_phone_is_in_settings():
     index = (root / "web" / "index.html").read_text()
     assert 'id="phone-signin"' in index and 'id="phone-signin-status" role="status"' in index
     assert "/api/phones/sign-in-code" in (root / "web" / "extra.js").read_text()
+
+
+# ---------- 0.23.2: a saved address (or key) takes effect on "Save and restart" ----------
+def test_after_a_restart_the_settings_file_wins_over_what_was_loaded_before(tmp_path, monkeypatch):
+    import os
+
+    from lifeos import config
+    env = tmp_path / ".env"
+    env.write_text("LIFEOS_PUBLIC_URL=https://lifeos.joes-house.workers.dev\n")
+    # what the first start loaded, still in the process after the restart (same process, re-exec keeps it)
+    monkeypatch.setenv("LIFEOS_PUBLIC_URL", "https://roger-mbp.tailc9ff97.ts.net")
+    monkeypatch.setenv("LIFEOS_RUNTIME", "1")
+    monkeypatch.delenv("LIFEOS_ENV_WINS", raising=False)
+    config.load_env_file(env)
+    assert os.environ["LIFEOS_PUBLIC_URL"] == "https://lifeos.joes-house.workers.dev"
+
+
+def test_outside_the_app_the_environment_still_wins(tmp_path, monkeypatch):
+    import os
+
+    from lifeos import config
+    env = tmp_path / ".env"
+    env.write_text("LIFEOS_PUBLIC_URL=https://from-the-file.example\n")
+    monkeypatch.setenv("LIFEOS_PUBLIC_URL", "https://from-the-environment.example")
+    monkeypatch.delenv("LIFEOS_RUNTIME", raising=False)
+    config.load_env_file(env)
+    assert os.environ["LIFEOS_PUBLIC_URL"] == "https://from-the-environment.example"
+    monkeypatch.setenv("LIFEOS_RUNTIME", "1")
+    monkeypatch.setenv("LIFEOS_ENV_WINS", "1")
+    config.load_env_file(env)
+    assert os.environ["LIFEOS_PUBLIC_URL"] == "https://from-the-environment.example"

@@ -1,5 +1,10 @@
 # What's new
 
+## 0.23.2
+**Saved settings now take effect straight away.** Changing the address for phones, a key or the Gemini model in
+Settings > Keys and addresses and pressing Save and restart used to keep the old value until Life OS was quit and
+opened again. Now the restart picks up what you saved.
+
 ## 0.23.1
 **Sign in a phone from Settings.** Settings > Updates and this computer > Sign in a phone shows a code for each grown-up
 to scan with the phone's camera: it signs that phone in once, within 10 minutes, with no household key and no need for

@@ -101,8 +101,23 @@ def _in_home(value: str) -> str:
     return str(p if p.is_absolute() or value == ":memory:" else paths.home() / p)
 
 
+def load_env_file(path: Path | None = None) -> None:
+    """Reads the .env file into the environment.
+
+    Run as the app (lifeos_boot sets LIFEOS_RUNTIME), the file is the source of truth: Settings writes it and then
+    restarts Life OS in the same process, which keeps the environment it had, so values loaded last time must give way
+    to what the file says now (a changed address or key took effect only after quitting Life OS before 0.23.2).
+    Otherwise (tests, python -m lifeos.app, scripts) something already in the environment wins, as usual;
+    LIFEOS_ENV_WINS=1 keeps that behaviour for the app too."""
+    path = path or paths.env_file()
+    if os.environ.get("LIFEOS_RUNTIME") and not os.environ.get("LIFEOS_ENV_WINS"):
+        load_dotenv(path, override=True)
+    else:
+        load_dotenv(path)
+
+
 def load_settings(settings_file: str | Path | None = None) -> Settings:
-    load_dotenv(paths.env_file())
+    load_env_file()
     path = Path(settings_file or os.getenv("LIFEOS_SETTINGS") or paths.settings_file())
     if not path.exists():
         path = paths.default_settings_file()
