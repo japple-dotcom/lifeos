@@ -61,7 +61,11 @@ DEFAULT_SHOWS = [
     {"id": "commute", "name": "Commute", "auto": True, "mode": "work", "before": 45, "at": "07:30",
      "days": ["mon", "tue", "wed", "thu", "fri"], "length": 45, "device": "phone", "device_name": "",
      "playlist": "", "every": 3, "intro": True, "shuffle": True,
-     "parts": ["time", "diary", "todos", "weather", "news"]},
+     "parts": ["time", "diary", "todos", "weather", "news"], "fit": True},
+    {"id": "home", "name": "Commute home", "auto": False, "mode": "work_end", "before": 30, "at": "17:00",
+     "days": ["mon", "tue", "wed", "thu", "fri"], "length": 30, "device": "phone", "device_name": "",
+     "playlist": "", "every": 3, "intro": True, "shuffle": True, "fit": True,
+     "parts": ["time", "diary", "dinner", "bins", "weather", "news"]},
     {"id": "breakfast", "name": "Breakfast", "auto": False, "mode": "time", "before": 0, "at": "07:00",
      "days": ["mon", "tue", "wed", "thu", "fri"], "length": 60, "device": "speaker", "device_name": "",
      "playlist": "", "every": 3, "intro": True, "shuffle": True,
@@ -225,8 +229,8 @@ def save_show(svc, body: dict) -> dict:
     if not name:
         raise RadioError("Give the programme a name.")
     mode = body.get("mode") or "time"
-    if mode not in ("time", "work"):
-        raise RadioError("Choose a start time, or before work.")
+    if mode not in ("time", "work", "work_end"):
+        raise RadioError("Choose a start time, before work, or when work finishes.")
     at = str(body.get("at") or "07:30")
     if not _TIME.fullmatch(at):
         raise RadioError("Start times look like 07:30.")
@@ -251,12 +255,23 @@ def save_show(svc, body: dict) -> dict:
         raise RadioError("Minutes and songs need to be numbers.") from e
     if not 0 <= before <= 180:
         raise RadioError("Start up to 3 hours before work.")
+    before_days = {}
+    for d, v in (body.get("before_days") or {}).items():
+        if d not in DAYS or v in (None, ""):
+            continue
+        try:
+            v = int(v)
+        except (TypeError, ValueError) as e:
+            raise RadioError("Commute minutes need to be numbers.") from e
+        if not 0 <= v <= 180:
+            raise RadioError("A commute is up to 3 hours.")
+        before_days[d] = v
     if not 10 <= length <= 240:
         raise RadioError("A programme runs for 10 minutes to 4 hours.")
     if not 1 <= every <= 10:
         raise RadioError("Have a break every 1 to 10 songs.")
     show = {"name": name, "auto": bool(body.get("auto")), "mode": mode, "before": before, "at": at, "days": days,
-            "length": length, "person": person, "device": device, "device_name": device_name,
+            "length": length, "before_days": before_days, "fit": bool(body.get("fit")), "person": person, "device": device, "device_name": device_name,
             "playlist": playlist_uri(str(body.get("playlist") or "")), "every": every, "parts": parts,
             "playlists": _pool(body.get("playlists")),
             "intro": bool(body.get("intro", True)), "shuffle": bool(body.get("shuffle", True))}
@@ -296,6 +311,12 @@ def find_show(svc, sid: str) -> dict:
 
 # ---------- when shows start ----------
 def _work_start(svc, person: str, day: date) -> str | None:
+    b = _work_day(svc, person, day)
+    return b[0] if b else None
+
+
+def _work_day(svc, person: str, day: date) -> tuple[str, str] | None:
+    """(first start, last finish) of the person's work that day, or None if they're not working."""
     from . import workhours
     w = workhours.cfg(svc).get(person)
     if not w:
@@ -317,18 +338,36 @@ def _work_start(svc, person: str, day: date) -> str | None:
                     return None  # annual leave or a day off
         except Exception as e:  # noqa: BLE001
             log.warning("radio leave check: %s", e)
-    return blocks[0][0]
+    return blocks[0][0], blocks[-1][1]
+
+
+def commute_minutes(show: dict, day: date) -> int:
+    """This programme's commute for that day: the day's own minutes if set, else the usual ones."""
+    per = show.get("before_days") or {}
+    v = per.get(DAYS[day.weekday()])
+    return int(v if v not in (None, "") else show.get("before") or 0)
+
+
+def length_for(show: dict, day: date) -> int:
+    """Minutes the programme runs: the commute itself when "lasts the commute" is on, else its set length."""
+    if show.get("fit") and show.get("mode") in ("work", "work_end"):
+        return max(10, commute_minutes(show, day))
+    return int(show.get("length") or 45)
 
 
 def start_time(svc, show: dict, day: date) -> datetime | None:
     """When this show starts on that day, or None if it doesn't run that day."""
     tz = _tz(svc)
-    if show.get("mode") == "work":
-        w = _work_start(svc, show.get("person", ""), day)
+    if show.get("mode") in ("work", "work_end"):
+        w = _work_day(svc, show.get("person", ""), day)
         if not w:
             return None
-        hh, mm = (int(x) for x in w.split(":"))
-        return datetime(day.year, day.month, day.day, hh, mm, tzinfo=tz) - timedelta(minutes=int(show.get("before") or 0))
+        if show["mode"] == "work_end":
+            hh, mm = (int(x) for x in w[1].split(":"))
+            end = datetime(day.year, day.month, day.day, hh, mm, tzinfo=tz)
+            return end + timedelta(days=1) if w[1] <= w[0] else end  # a night shift finishes the next morning
+        hh, mm = (int(x) for x in w[0].split(":"))
+        return datetime(day.year, day.month, day.day, hh, mm, tzinfo=tz) - timedelta(minutes=commute_minutes(show, day))
     if DAYS[day.weekday()] not in (show.get("days") or []):
         return None
     hh, mm = (int(x) for x in str(show.get("at") or "07:30").split(":"))
@@ -877,11 +916,12 @@ def start(svc, person: str, show_id: str, sp: Spotify | None = None, auto: bool 
         raise RadioError(no_device_help(svc, show))
     tz = _tz(svc)
     now = clock()
-    ends = datetime.now(tz) + timedelta(minutes=int(show.get("length") or 45))
+    run_for = length_for(show, datetime.now(tz).date())
+    ends = datetime.now(tz) + timedelta(minutes=run_for)
     s = {"show": show, "person": owner, "mode": "speaker" if show.get("device") == "speaker" else "phone",
          "device_id": dev["id"], "device_name": dev["name"], "every": int(show.get("every") or 3), "songs": 0,
          "breaks": 0, "missed": 0, "state": "playing", "last_track": None, "said": set(), "started": now,
-         "ends": now + int(show.get("length") or 45) * 60, "ends_text": ends.strftime("%H:%M"), "break": None,
+         "ends": now + run_for * 60, "ends_text": ends.strftime("%H:%M"), "break": None,
          "ready": None, "listener_at": now if not auto else 0, "fails": 0, "context": pick_context(show),
          "need_context": True, "mid_song": False, "auto": auto}
     with _LOCK:

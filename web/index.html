@@ -84,10 +84,12 @@
       <div class="field"><label for="rs-name">Programme name</label><input id="rs-name" type="text" maxlength="30" autocomplete="off" required></div>
       <div class="check-row"><input type="checkbox" id="rs-auto"><label for="rs-auto">Start by itself at its time</label></div>
       <div class="field"><label for="rs-mode">When it starts</label>
-        <select id="rs-mode"><option value="time">At a set time</option><option value="work">Before my work hours (commute)</option></select></div>
+        <select id="rs-mode"><option value="time">At a set time</option><option value="work">Before my work hours (commute)</option><option value="work_end">When my work finishes (commute home)</option></select></div>
       <div class="field" id="rs-at-field"><label for="rs-at">Start time</label><input id="rs-at" type="time"></div>
       <fieldset class="field" id="rs-days-field"><legend>Days</legend><div class="btn-row" id="rs-days"></div></fieldset>
       <div class="field" id="rs-before-field"><label for="rs-before">Minutes before work starts</label><input id="rs-before" type="number" min="0" max="180" inputmode="numeric" aria-describedby="rs-before-hint"><p class="hint" id="rs-before-hint">Uses the work hours in Settings. Not on bank holidays (if you're off then) or days with an all-day "Annual leave" or "Day off".</p></div>
+      <fieldset class="field" id="rs-commute-field"><legend>Commute minutes on each day (blank = the usual)</legend><div class="btn-row" id="rs-commute-days"></div></fieldset>
+      <div class="check-row" id="rs-fit-row"><input type="checkbox" id="rs-fit"><label for="rs-fit">Last as long as the commute (instead of the length below)</label></div>
       <div class="field"><label for="rs-length">How long it runs (minutes)</label><input id="rs-length" type="number" min="10" max="240" inputmode="numeric"></div>
       <div class="field"><label for="rs-person">Whose Spotify</label><select id="rs-person"></select></div>
       <div class="field"><label for="rs-device">Where it plays</label>

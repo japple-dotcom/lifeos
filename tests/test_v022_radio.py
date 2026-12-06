@@ -104,7 +104,7 @@ def test_playlist_links_and_uris():
 def test_default_shows_and_saving_one(svc):
     household_svc(svc)
     ids = [s["id"] for s in radio.shows(svc)]
-    assert ids == ["commute", "breakfast", "weekend"]
+    assert ids == ["commute", "home", "breakfast", "weekend"]
     assert radio.shows(svc)[0]["mode"] == "work" and radio.shows(svc)[0]["person"] == "me"
     s = radio.save_show(svc, {"name": "School run", "mode": "time", "at": "08:15", "days": ["mon", "fri", "xxx"],
                               "length": 20, "person": "wife", "device": "phone", "every": 2,
@@ -112,13 +112,13 @@ def test_default_shows_and_saving_one(svc):
     assert s["id"] == "school-run" and s["days"] == ["mon", "fri"] and s["parts"] == ["time", "kit"]
     assert s["playlist"] == "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd"
     again = radio.save_show(svc, {**s, "name": "School run", "length": 25})
-    assert again["id"] == "school-run" and len(radio.shows(svc)) == 4 and radio.find_show(svc, "school-run")["length"] == 25
+    assert again["id"] == "school-run" and len(radio.shows(svc)) == 5 and radio.find_show(svc, "school-run")["length"] == 25
     for bad in ({"name": ""}, {"name": "X", "days": []}, {"name": "X", "days": ["mon"], "person": "stranger"},
                 {"name": "X", "days": ["mon"], "parts": []}, {"name": "X", "days": ["mon"], "every": 50, "parts": ["time"]},
                 {"name": "X", "days": ["mon"], "at": "7pm", "parts": ["time"]}):
         with pytest.raises(radio.RadioError):
             radio.save_show(svc, bad)
-    assert radio.delete_show(svc, "school-run") and len(radio.shows(svc)) == 3
+    assert radio.delete_show(svc, "school-run") and len(radio.shows(svc)) == 4
 
 
 def test_settings_are_checked(svc):
@@ -376,7 +376,7 @@ def test_radio_routes(svc):
     ready(svc)
     c = client_for(svc)
     r = c.get("/api/radio").json()
-    assert [s["id"] for s in r["shows"]] == ["commute", "breakfast", "weekend"] and r["connected"] == {"me": False, "wife": False}
+    assert [s["id"] for s in r["shows"]] == ["commute", "home", "breakfast", "weekend"] and r["connected"] == {"me": False, "wife": False}
     assert r["redirect"].endswith("/radio/spotify/callback") and r["settings"]["topics"] == ["Milton Keynes", "NHS"]
     assert c.post("/api/radio/shows", json={"name": ""}).status_code == 400
     s = c.post("/api/radio/shows", json={"name": "Bath time", "days": ["sun"], "parts": ["time"]}).json()
@@ -422,3 +422,24 @@ def test_a_programme_can_pick_a_playlist_at_random(svc, monkeypatch):
     assert seen == set(show["playlists"])
     with pytest.raises(radio.RadioError):
         radio.save_show(svc, {"name": "Bad", "days": ["mon"], "parts": ["time"], "playlists": ["https://evil.example/x"]})
+
+
+def test_commute_minutes_by_day_and_the_commute_home(svc):
+    household_svc(svc)
+    workhours.save(svc, "me", {"mon": [["08:00", "16:30"]], "tue": [["10:30", "20:00"]], "thu": [["13:30", "20:00"]]})
+    commute = radio.save_show(svc, {**radio.find_show(svc, "commute"), "before": 30,
+                                    "before_days": {"tue": 45, "wed": "45", "xxx": 5, "fri": ""}})
+    assert commute["before_days"] == {"tue": 45, "wed": 45} and commute["fit"]
+    mon, tue, thu = date(2026, 12, 7), date(2026, 12, 8), date(2026, 12, 10)
+    assert radio.start_time(svc, commute, mon) == datetime(2026, 12, 7, 7, 30, tzinfo=TZ)
+    assert radio.start_time(svc, commute, tue) == datetime(2026, 12, 8, 9, 45, tzinfo=TZ)
+    assert radio.start_time(svc, commute, thu) == datetime(2026, 12, 10, 13, 0, tzinfo=TZ)
+    assert radio.length_for(commute, tue) == 45 and radio.length_for(commute, mon) == 30
+    home = radio.save_show(svc, {**radio.find_show(svc, "home"), "before": 30, "before_days": {"tue": 45}})
+    assert radio.start_time(svc, home, mon) == datetime(2026, 12, 7, 16, 30, tzinfo=TZ)
+    assert radio.start_time(svc, home, tue) == datetime(2026, 12, 8, 20, 0, tzinfo=TZ)
+    assert radio.start_time(svc, home, date(2026, 12, 9)) is None  # no work on Wednesday in this test
+    assert radio.length_for(home, tue) == 45
+    assert radio.length_for({**home, "fit": False, "length": 60}, tue) == 60
+    with pytest.raises(radio.RadioError):
+        radio.save_show(svc, {**commute, "before_days": {"mon": 999}})

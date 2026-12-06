@@ -1,5 +1,10 @@
 # What's new
 
+## 0.23.4
+**Radio: commutes that change by the day.** A programme that starts before work can have its own commute minutes for
+each day (blank days use the usual), and can last exactly as long as the commute. New: **Commute home**, which starts
+when your work finishes that day (from your work hours) and lasts the journey.
+
 ## 0.23.3
 **Radio: a different playlist each time.** When you change a programme you can tick several of your playlists under
 "Or pick one of these at random each time". Every time the programme starts it plays one of them, chosen at random

@@ -82,7 +82,9 @@
 
   function drawShows(ul, shows, withEdit) {
     ul.replaceChildren(...(shows.length ? shows.map((s) => {
-      const when = s.mode === "work" ? `${s.before} minutes before work` : `${s.days.map((d) => DAY_SHORT[d]).join(", ")} at ${s.at}`;
+      const per = Object.keys(s.before_days || {}).length ? " (or that day's commute)" : "";
+      const when = s.mode === "work" ? `${s.before} minutes before work${per}` : s.mode === "work_end" ? "when work finishes"
+        : `${s.days.map((d) => DAY_SHORT[d]).join(", ")} at ${s.at}`;
       const meta = `${when}, ${s.length} minutes, ${s.device === "speaker" ? "on the speaker" : s.device === "phone" ? "on the phone" : `on ${s.device_name}`}` +
         `, ${s.person_name}'s Spotify. ${s.auto ? (s.next ? `Starts by itself ${s.next}.` : "Starts by itself.") : "Starts when you press Play."}`;
       return el("li", { class: "stack" },
@@ -180,10 +182,12 @@
   // ---------- one show ----------
   let editing = null;
   function syncMode() {
-    const work = $("#rs-mode").value === "work";
+    const mode = $("#rs-mode").value, work = mode !== "time";
     $("#rs-at-field").hidden = work;
     $("#rs-days-field").hidden = work;
-    $("#rs-before-field").hidden = !work;
+    $("#rs-before-field").hidden = mode !== "work";
+    $("#rs-commute-field").hidden = !work;
+    $("#rs-fit-row").hidden = !work;
   }
   $("#rs-mode").addEventListener("change", syncMode);
   function editShow(s, opener) {
@@ -199,6 +203,11 @@
     $("#rs-mode").value = s.mode;
     $("#rs-at").value = s.at;
     $("#rs-before").value = s.before;
+    $("#rs-fit").checked = !!s.fit;
+    $("#rs-commute-days").replaceChildren(...info.days.map((d) => el("span", { class: "field" },
+      el("label", { for: `rs-commute-${d}`, text: `${DAY_SHORT[d]} minutes` }),
+      el("input", { id: `rs-commute-${d}`, type: "number", min: "0", max: "180", inputmode: "numeric", "data-day": d,
+        value: (s.before_days || {})[d] ?? "" }))));
     $("#rs-length").value = s.length;
     $("#rs-every").value = s.every;
     $("#rs-device").value = s.device;
@@ -254,6 +263,8 @@
       playlist: $("#rs-playlist").value.trim() || $("#rs-playlist-pick").value, every: Number($("#rs-every").value) || 3,
       playlists: [...$("#rs-pool").querySelectorAll("input:checked")].map((i) => i.value),
       parts: [...$("#rs-parts").querySelectorAll("input:checked")].map((i) => i.value),
+      fit: $("#rs-fit").checked,
+      before_days: Object.fromEntries([...$("#rs-commute-days").querySelectorAll("input")].filter((i) => i.value !== "").map((i) => [i.dataset.day, Number(i.value)])),
       intro: $("#rs-intro").checked, shuffle: $("#rs-shuffle").checked };
   }
   $("#rs-form").addEventListener("submit", (ev) => {
