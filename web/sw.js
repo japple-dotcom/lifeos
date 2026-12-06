@@ -1,7 +1,7 @@
 /* Service worker: makes Life OS installable and lets the app open instantly, even on a weak signal.
    Only the app's own files are cached here. (app.js keeps its own copy of the last Today, to-dos, lists and dinners
    on a signed-in grown-up's phone, for when the computer can't be reached; signing out clears it.) */
-const CACHE = "lifeos-shell-v39";
+const CACHE = "lifeos-shell-v40";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "wall.html", "wall.css", "wall.js", "kids.html", "kids.js",
   "more.js", "sitter.html", "sitter.js", "sitter.css", "extra.js", "week.html", "week.js", "week.css", "next.js", "radio.js", "qrdraw.js", "pages.js",
   "box.html", "box.js", "labels.html", "labels.js", "guest.html", "guest.js", "sheets.css",

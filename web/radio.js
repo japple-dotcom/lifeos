@@ -205,6 +205,7 @@
     $("#rs-before").value = s.before;
     $("#rs-fit").checked = !!s.fit;
     $("#rs-this-device-row").hidden = !s.device_id;
+    $("#rs-use-playing-note").textContent = s.device_id ? `Keeps to the exact ${s.device_name || "device"} chosen before.` : "";
     $("#rs-this-device").checked = !!s.device_id;
     $("#rs-commute-days").replaceChildren(...info.days.map((d) => el("span", { class: "field" },
       el("label", { for: `rs-commute-${d}`, text: `${DAY_SHORT[d]} minutes` }),
@@ -255,6 +256,17 @@
       el("input", { type: "checkbox", id: `rs-pool-${i}`, value: p.uri, checked: ticked.includes(p.uri) || null }),
       el("label", { for: `rs-pool-${i}`, text: p.name }))));
   }
+  $("#rs-use-playing").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    const r = await api("/api/radio/devices");
+    const d = r.devices.find((x) => x.active);
+    if (!d) { $("#rs-use-playing-note").textContent = "Nothing is playing. Play a song in Spotify on the phone or speaker, then try again."; return; }
+    editing = { ...(editing || {}), device_id: d.id, device_name: d.name };
+    $("#rs-device-name").value = d.name;
+    $("#rs-device").value = d.type.toLowerCase() === "smartphone" ? "phone" : d.type.toLowerCase() === "speaker" ? "speaker" : "other";
+    $("#rs-this-device-row").hidden = false;
+    $("#rs-this-device").checked = true;
+    $("#rs-use-playing-note").textContent = `This programme will play on ${d.name} (that exact one). Press Save programme.`;
+  }));
   $("#radio-new-show").addEventListener("click", (ev) => { if (info) editShow(null, ev.currentTarget); });
   function formShow() {
     return {
@@ -297,7 +309,14 @@
   }));
 
   // On Today, say when a show is on (and keep its breaks playing if this phone is listening).
-  function today() { quiet(api("/api/radio/now")).then((r) => { if (r) showNow(r.now); }); }
+  function today() {
+    quiet(api("/api/radio/now")).then((r) => { if (r) showNow(r.now); });
+    // A notification's "Open Radio" link: #today?radio=1
+    if (/[?&]radio=1/.test(location.hash)) {
+      history.replaceState(null, "", location.pathname + "#today");
+      openRadio($("#today-radio")).catch(() => {});
+    }
+  }
   function settings() { loadSettings(); }
   window.LifeOSRadio = { today, settings };
 })();

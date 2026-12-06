@@ -95,6 +95,8 @@
       <div class="field"><label for="rs-device">Where it plays</label>
         <select id="rs-device"><option value="phone">Phone (breaks play in Life OS)</option><option value="speaker">The Google speaker</option><option value="other">Another Spotify device</option></select></div>
       <div class="field"><label for="rs-device-name">Spotify device name (optional for phone and speaker)</label><input id="rs-device-name" type="text" maxlength="60" autocomplete="off" list="rs-device-list"><datalist id="rs-device-list"></datalist></div>
+      <button type="button" class="btn btn-secondary btn-block" id="rs-use-playing">Use the phone or speaker playing Spotify now</button>
+      <p class="meta" id="rs-use-playing-note" role="status" aria-live="polite"></p>
       <div class="check-row" id="rs-this-device-row" hidden><input type="checkbox" id="rs-this-device"><label for="rs-this-device">Keep to the exact device remembered for this programme</label></div>
       <div class="field"><label for="rs-playlist-pick">Playlist</label><select id="rs-playlist-pick"><option value="">Carry on with what was playing</option></select></div>
       <div class="field"><label for="rs-playlist">Or paste a Spotify link</label><input id="rs-playlist" type="url" autocomplete="off" placeholder="https://open.spotify.com/playlist/..."></div>

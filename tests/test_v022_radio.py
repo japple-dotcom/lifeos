@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import struct
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
@@ -353,7 +353,9 @@ def test_shows_start_by_themselves_once_and_not_in_quiet_hours(svc, monkeypatch)
     svc.settings.behaviour["notifications"]["quiet_hours"] = "06:00-08:00"
     svc.store.set_state("radio_auto:breakfast:2026-12-03", "")
     assert radio.auto_tick(svc, at) == []
-    assert radio.auto_tick(svc, datetime(2026, 12, 3, 7, 30, tzinfo=TZ)) == []  # missed its 5 minutes
+    svc.settings.behaviour["notifications"]["quiet_hours"] = ""
+    svc.store.set_state("radio_auto:breakfast:2026-12-03", "")
+    assert radio.auto_tick(svc, datetime(2026, 12, 3, 7, 30, tzinfo=TZ)) == []  # missed its 15 minutes
 
 
 def test_the_first_break_says_your_day(svc, monkeypatch):
@@ -456,3 +458,25 @@ def test_a_remembered_phone_wins_over_one_with_the_same_name(svc):
     assert radio.pick_device(svc, {**show, "device_id": ""}, devices)["id"] == "aaaaaaaaaaaaaaaaaaaa"
     with pytest.raises(radio.RadioError):
         radio.save_show(svc, {**show, "device_id": "not an id!"})
+
+
+def test_a_late_spotify_still_starts_the_commute(svc, monkeypatch):
+    ready(svc)
+    connect(svc)
+    svc.ha = None
+    pushed, tries = [], []
+    monkeypatch.setattr(svc.notifier, "push", lambda msg, **kw: pushed.append((msg, kw)), raising=False)
+
+    def start(svc, person, sid, sp=None, auto=False):
+        tries.append(sid)
+        if len(tries) < 3:
+            raise radio.RadioError("Spotify can't see your phone. Open the Spotify app on it.")
+    monkeypatch.setattr(radio, "start", start)
+    radio.save_show(svc, {"id": "breakfast", "name": "Drive", "auto": True, "days": ["thu"], "at": "07:30",
+                          "device": "phone", "parts": ["time"]})
+    t = datetime(2026, 12, 3, 7, 30, tzinfo=TZ)
+    assert radio.auto_tick(svc, t) == [] and len(pushed) == 1 and "keep" not in pushed[0][0]
+    assert radio.auto_tick(svc, t + timedelta(minutes=1)) == [] and len(pushed) == 1  # told once only
+    assert radio.auto_tick(svc, t + timedelta(minutes=2)) == ["breakfast"]
+    assert pushed[-1][1]["actions"][0]["url"].endswith("/app/#today?radio=1")
+    assert radio.auto_tick(svc, t + timedelta(minutes=3)) == [] and len(tries) == 3

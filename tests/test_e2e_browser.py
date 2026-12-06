@@ -1090,5 +1090,9 @@ def test_v022_radio_settings_and_programmes(base_url, browser):
     page.locator("#radio-status").filter(has_text="Nothing's on").wait_for()
     page.get_by_role("button", name="Play School run").click()
     page.locator("#toast").filter(has_text="connected").wait_for()  # nobody's Spotify is connected in the sample
+    page.keyboard.press("Escape")
+    page.goto(f"{url}/app/#today?radio=1")  # a notification's Open Radio link
+    page.locator("#radio-dialog[open]").wait_for()
+    assert page.url.endswith("#today")
     assert not errors, errors
     ctx.close()

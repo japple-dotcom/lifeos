@@ -1,5 +1,11 @@
 # What's new
 
+## 0.23.6
+**Radio mornings.** When a programme starts by itself on your phone, the notification opens the Radio straight away
+(tap Play the breaks on this phone). If Spotify can't see your phone at the start time, you get one message and Life OS
+keeps trying every minute for 15 minutes, so opening Spotify a little late still works. In a programme, **Use the
+phone or speaker playing Spotify now** makes it keep to that exact device.
+
 ## 0.23.5
 **Radio: the right phone when two have the same name.** A programme can remember one exact Spotify device, so with a
 shared Spotify account it starts on your phone, not one with the same name. If that phone isn't open in Spotify,

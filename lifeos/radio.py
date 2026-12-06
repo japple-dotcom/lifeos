@@ -1146,8 +1146,17 @@ def tick_all(svc) -> None:
             log.warning("radio tick: %s", e)
 
 
+AUTO_WINDOW = 15  # minutes after its time that a programme may still start (Spotify opened a little late)
+
+
+def _open_link(svc) -> list[dict]:
+    base = (svc.settings.public_url or "").rstrip("/")
+    return [{"action": "view", "label": "Open Radio", "url": f"{base}/app/#today?radio=1"}]
+
+
 def auto_tick(svc, now: datetime | None = None) -> list[str]:
-    """Every minute: start any show marked "start by itself" whose time has just come."""
+    """Every minute: start any show marked "start by itself" whose time has come. If Spotify can't see its device
+    yet (the app not opened), it says so once and keeps trying each minute for AUTO_WINDOW minutes."""
     from . import household, presence, trips
     now = now or datetime.now(_tz(svc))
     started = []
@@ -1159,31 +1168,41 @@ def auto_tick(svc, now: datetime | None = None) -> list[str]:
         except Exception as e:  # noqa: BLE001
             log.warning("radio start time %s: %s", show.get("id"), e)
             continue
-        if not at or not (at <= now < at + timedelta(minutes=5)):
+        if not at or not (at <= now < at + timedelta(minutes=AUTO_WINDOW)):
             continue
         key = f"radio_auto:{show['id']}:{now.date().isoformat()}"
-        if svc.store.get_state(key, ""):
+        was = svc.store.get_state(key, "")
+        if was and was != "waiting":
             continue
-        svc.store.set_state(key, "1")
         person = show.get("person", "")
         if not connected(svc, person) or trips.away_now(svc, now.date()):
+            svc.store.set_state(key, "skipped")
             continue
         with _LOCK:
             s = _SESSIONS.get(person)
-            if s and not _over(s):
-                continue
+            busy = bool(s and not _over(s))
+        if busy:
+            svc.store.set_state(key, "skipped")
+            continue
         if show.get("device") == "speaker" and (household.in_quiet_hours(svc.settings, now)
                                                 or presence.anyone_home(svc) is False):
+            svc.store.set_state(key, "skipped")
             continue
         try:
             start(svc, person, show["id"], auto=True)
-            started.append(show["id"])
-            if show.get("device") == "phone" and svc.notifier:
-                svc.notifier.push(f"{show['name']} is on. Open Radio in Life OS for the breaks between songs.",
-                                  title="Life OS Radio", priority=2)
         except RadioError as e:
-            if svc.notifier:
-                svc.notifier.push(f"{show['name']} couldn't start: {e}", title="Life OS Radio", priority=2)
+            waiting = "can't see" in str(e) or "can't find" in str(e)
+            last_go = now + timedelta(minutes=1) >= at + timedelta(minutes=AUTO_WINDOW)
+            svc.store.set_state(key, "waiting" if waiting and not last_go else "failed")
+            if svc.notifier and not was:
+                tail = " It'll start within a minute of Spotify seeing it." if waiting else ""
+                svc.notifier.push(f"{show['name']} couldn't start yet: {e}{tail}", title="Life OS Radio", priority=2)
+            continue
+        svc.store.set_state(key, "started")
+        started.append(show["id"])
+        if show.get("device") != "speaker" and svc.notifier:
+            svc.notifier.push(f"{show['name']} is on. Tap to open the Radio for the breaks between songs.",
+                              title="Life OS Radio", priority=2, actions=_open_link(svc))
     return started
 
 
