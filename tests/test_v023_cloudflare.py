@@ -60,5 +60,5 @@ def test_front_door_files_are_in_place():
     cfg = (root / "wrangler.jsonc").read_text()
     assert '"vpc_services"' in cfg and '"run_worker_first": true' in cfg and "localhost" not in cfg.split("vpc_services")[1][:20]
     code = (root / "src" / "index.js").read_text()
-    assert 'const LIFEOS = "http://localhost:8800"' in code
+    assert 'const LIFEOS = "http://127.0.0.1:8800"' in code
     assert "x-lifeos-via" in code and "THIS_COMPUTER_ONLY" in code

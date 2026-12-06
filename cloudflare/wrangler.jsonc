@@ -13,8 +13,8 @@
   "build": { "command": "node build.mjs" },
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   "vpc_services": [
-    // Life OS on the home computer (http://localhost:8800 there), reached through the "lifeos-mac" tunnel
-    { "binding": "MAC", "service_id": "REPLACE_WITH_VPC_SERVICE_ID", "remote": true }
+    // Life OS on the home computer (http://127.0.0.1:8800 there), reached through the "lifeos-mac" tunnel
+    { "binding": "MAC", "service_id": "01a24d1d-3a84-7ea2-a5d1-0dceb627eb30", "remote": true }
   ],
   "observability": { "enabled": true }
 }

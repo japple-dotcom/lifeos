@@ -241,6 +241,13 @@ Release workflow (`gh workflow run release.yml --ref main`, once): it tests, bui
 started from here can only publish if the repository secret RELEASE_TOKEN is set (GitHub answers 403 "Resource not
 accessible by integration" to github.token in runs started through the Claude app); otherwise Joe presses Run workflow.
 
+Cloudflare front door (v0.23, `cloudflare/`): Worker `lifeos` at https://lifeos.joes-house.workers.dev (account
+4abfb947..., workers.dev subdomain `joes-house`), Workers VPC service `lifeos-mac` (01a24d1d-3a84-7ea2-a5d1-0dceb627eb30,
+127.0.0.1:8800) over tunnel `lifeos-mac` (136452d5-814c-43a6-bd85-3daabd8241e9; cloudflared is a user LaunchAgent on
+Joe's Mac, binary in ~/.cloudflared). Deployed from here with the Cloudflare connector (multipart script upload with a
+`vpc_service` binding, no assets: when the Mac is off the app's files come from raw.githubusercontent.com/.../main/web).
+Redeploy after changing cloudflare/src/index.js; `node --test cloudflare/test/*.test.mjs`.
+
 ## UI patterns (web/app.js)
 
 - Dialogs are native `<dialog>` with `openDialog(d, opener)`; closing returns focus to the opener; route changes

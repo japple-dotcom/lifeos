@@ -24,7 +24,7 @@ test("passes requests to Life OS on the computer, marked as coming from Cloudfla
   const res = await worker.fetch(req, { MAC });
   assert.equal(res.status, 200);
   const sent = MAC.seen[0];
-  assert.equal(sent.url, "http://localhost:8800/api/todos?sec=todo");
+  assert.equal(sent.url, "http://127.0.0.1:8800/api/todos?sec=todo");
   assert.equal(sent.method, "POST");
   assert.equal(await sent.text(), '{"text":"milk"}');
   assert.equal(sent.headers.get("x-forwarded-for"), "81.2.69.160"); // a made-up one is replaced
@@ -76,4 +76,22 @@ test("a redirect to Life OS's local address points at the Cloudflare address", a
   const res = await worker.fetch(new Request(`${ORIGIN}/auth/google/callback?code=x`), { MAC });
   assert.equal(res.status, 303);
   assert.equal(res.headers.get("location"), `${ORIGIN}/app/#settings`);
+});
+
+test("computer off with no built-in copy: the app's files come from the project on GitHub, nothing else does", async () => {
+  const MAC = { fetch: async () => { throw new Error("tunnel down"); } };
+  const asked = [];
+  const SHELL_FETCH = async (u) => { asked.push(u); return new Response("console.log(1)"); };
+  const js = await worker.fetch(new Request(`${ORIGIN}/app/app.js`), { MAC, SHELL_FETCH });
+  assert.equal(js.status, 200);
+  assert.equal(js.headers.get("content-type"), "text/javascript; charset=utf-8");
+  assert.equal(js.headers.get("x-lifeos-offline"), "1");
+  const home = await worker.fetch(new Request(`${ORIGIN}/app/`), { MAC, SHELL_FETCH });
+  assert.equal(home.headers.get("content-type"), "text/html; charset=utf-8");
+  for (const bad of ["/app/../.env", "/app/%2e%2e/secrets", "/app/data.db", "/app/x.py"]) {
+    const r = await worker.fetch(new Request(ORIGIN + bad), { MAC, SHELL_FETCH });
+    assert.notEqual(r.status, 200, bad);
+  }
+  assert.deepEqual(asked, ["https://raw.githubusercontent.com/japple-dotcom/lifeos/main/web/app.js",
+    "https://raw.githubusercontent.com/japple-dotcom/lifeos/main/web/index.html"]);
 });

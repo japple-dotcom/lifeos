@@ -8,7 +8,13 @@
 // here), and every other request gets a short "computer is off" answer marked X-LifeOS-Offline, which the app treats
 // like no connection: it shows its last saved screens and keeps adds and ticks until the computer is back.
 
-const LIFEOS = "http://localhost:8800"; // Life OS as the home computer sees it (the VPC service's host and port)
+const LIFEOS = "http://127.0.0.1:8800"; // Life OS as the home computer sees it (the VPC service's host and port)
+
+// The phone app's own files, for when the computer is off and the Worker has no copy of its own (deployed without
+// assets): the same files Life OS serves, read from the project on GitHub. App files only, never data.
+const SHELL_SOURCE = "https://raw.githubusercontent.com/japple-dotcom/lifeos/main/web";
+const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8",
+  webmanifest: "application/manifest+json", json: "application/json", png: "image/png", svg: "image/svg+xml" };
 
 // Pages that only ever open on the computer itself (Life OS checks this too; this is a second lock)
 const THIS_COMPUTER_ONLY = [/^\/local(\/|$)/i, /^\/setup(\/|$)/i];
@@ -68,10 +74,22 @@ export function fromComputer(res, url) {
   return out;
 }
 
-export async function computerOff(request, env, url) {
-  if (request.method === "GET" && url.pathname.startsWith("/app/") && env.ASSETS) {
+export async function shellCopy(request, env, url) {
+  if (env.ASSETS) {
     const copy = await env.ASSETS.fetch(new Request(url.origin + url.pathname, { headers: request.headers }));
-    if (copy.ok) {
+    if (copy.ok) return copy;
+  }
+  const file = url.pathname.slice("/app/".length) || "index.html";
+  const type = TYPES[file.split(".").pop().toLowerCase()];
+  if (!type || !/^[a-z0-9_\-]+(\/[a-z0-9_\-]+)*\.[a-z]+$/i.test(file)) return null;
+  const got = await (env.SHELL_FETCH || fetch)(`${SHELL_SOURCE}/${file}`, { cf: { cacheTtl: 3600, cacheEverything: true } });
+  return got.ok ? new Response(got.body, { headers: { "content-type": type } }) : null;
+}
+
+export async function computerOff(request, env, url) {
+  if (request.method === "GET" && url.pathname.startsWith("/app/")) {
+    const copy = await shellCopy(request, env, url).catch(() => null);
+    if (copy) {
       const out = new Response(copy.body, copy);
       out.headers.set("cache-control", "no-cache");
       out.headers.set("x-lifeos-offline", "1");
