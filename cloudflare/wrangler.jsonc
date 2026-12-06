@@ -1,0 +1,20 @@
+// The Cloudflare front door for Life OS: one free https address for every phone, no Tailscale.
+// Requests go through a Cloudflare Tunnel (Workers VPC) to Life OS on the home computer. When that computer is off or
+// asleep, this answers for it: the app still opens and keeps adds and ticks on the phone until the computer is back.
+// Deployed by Cloudflare Workers Builds from this folder on every push to main (see README.md here).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "lifeos",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // A copy of the phone app, used only while the computer can't be reached
+  "build": { "command": "node build.mjs" },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "vpc_services": [
+    // Life OS on the home computer (http://localhost:8800 there), reached through the "lifeos-mac" tunnel
+    { "binding": "MAC", "service_id": "REPLACE_WITH_VPC_SERVICE_ID", "remote": true }
+  ],
+  "observability": { "enabled": true }
+}

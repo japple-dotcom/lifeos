@@ -400,5 +400,6 @@ def test_radio_ships_with_the_app():
     for needed in ('src="radio.js"', 'id="today-radio"', 'id="radio-dialog"', 'id="radio-show-dialog"', 'id="radio-settings"'):
         assert needed in index
     sw = (root / "web" / "sw.js").read_text()
-    assert '"lifeos-shell-v34"' in sw and '"radio.js"' in sw
+    import re
+    assert int(re.search(r'"lifeos-shell-v(\d+)"', sw).group(1)) >= 34 and '"radio.js"' in sw
     assert '"radio.js", window.LifeOSRadio' in (root / "web" / "app.js").read_text()

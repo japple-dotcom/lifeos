@@ -86,6 +86,7 @@
       offlineAt = 0;
     },
   };
+  const COMPUTER_OFF = "Can't reach Life OS: its computer is off, asleep or offline. What you add or tick is kept on this phone and sent when it's back.";
   async function api(path, opts = {}) {
     const init = { credentials: "same-origin", ...opts, headers: { ...(opts.headers || {}) } };
     if (opts.body && typeof opts.body !== "string" && !(opts.body instanceof Blob)) {
@@ -100,14 +101,19 @@
       init.signal = ctrl.signal;
       timer = setTimeout(() => { slow = true; ctrl.abort(); }, opts.timeout);
     }
-    try { res = await fetch(path, init); }
-    catch {
+    const unreachable = (why) => {
       const copy = keep && offlineCopy.load(path);
       if (copy) { offlineAt = copy.at; showOutbox(); return copy.data; }
-      throw new OfflineError(slow ? "Life OS is slow to answer just now."
-        : "Can't reach Life OS. Check Tailscale is connected on this phone and Life OS is running on the computer.");
+      throw new OfflineError(why);
+    };
+    try { res = await fetch(path, init); }
+    catch {
+      return unreachable(slow ? "Life OS is slow to answer just now."
+        : "Can't reach Life OS. Check this phone is online (and Tailscale is connected, if you use the Tailscale address) and Life OS is running on the computer.");
     }
     finally { clearTimeout(timer); }
+    // The Cloudflare address answers for the computer when it's off or asleep: same as no connection
+    if (res.headers.get("X-LifeOS-Offline")) return unreachable(COMPUTER_OFF);
     if (offlineAt) { offlineAt = 0; showOutbox(); }
     if (res.status === 401 && !opts.signingIn) { offlineCopy.clear(); throw new AuthError("Please sign in"); }
     let data = null;
@@ -155,7 +161,7 @@
   // reconnecting to Tailscale or waking the computer doesn't fire the browser's "online" event.
   async function checkBack() {
     if (!offlineAt && !outbox.all().length) return;
-    try { const r = await fetch("/health", { cache: "no-store" }); if (!r.ok) return; } catch { return; }
+    try { const r = await fetch("/health", { cache: "no-store" }); if (!r.ok || r.headers.get("X-LifeOS-Offline")) return; } catch { return; }
     const was = offlineAt;
     offlineAt = 0; showOutbox();
     const sent = await flushOutbox();

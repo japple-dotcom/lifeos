@@ -1,5 +1,17 @@
 # What's new
 
+## 0.23.0
+**One free address for both phones, no Tailscale.** Life OS can now be reached through a free Cloudflare address
+(lifeos.<your-name>.workers.dev). Cloudflare passes each request to Life OS on the home computer through a
+Cloudflare Tunnel, so Life OS is never opened up on your home network, and nothing is kept at Cloudflare: Life OS's own
+sign-in (the household key, then a cookie on each phone) still decides who gets in. Pages that only open on the computer
+itself (the household key page, the set-up page, Quit) never open through the Cloudflare address. The Tailscale
+address keeps working too. Set-up: see cloudflare/README.md, then put the new address in Settings > Updates and this
+computer > Keys and addresses > Address for phones.
+**When the computer is off or asleep,** the Cloudflare address answers for it: the app still opens on the phones,
+shows the last saved Today, to-dos, lists and dinners, and keeps what you add or tick until the computer is back (it
+checks every 30 seconds). The phone app never saves an error page over its own copy any more.
+
 ## 0.22.0
 **Life OS Radio.** Your own radio station: Spotify plays your music, and every few songs Life OS pauses it between two
 songs for a short break, then starts the next song from the beginning. A break can have the time, what's on today,

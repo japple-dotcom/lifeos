@@ -1,7 +1,7 @@
 /* Service worker: makes Life OS installable and lets the app open instantly, even on a weak signal.
    Only the app's own files are cached here. (app.js keeps its own copy of the last Today, to-dos, lists and dinners
    on a signed-in grown-up's phone, for when the computer can't be reached; signing out clears it.) */
-const CACHE = "lifeos-shell-v34";
+const CACHE = "lifeos-shell-v35";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "wall.html", "wall.css", "wall.js", "kids.html", "kids.js",
   "more.js", "sitter.html", "sitter.js", "sitter.css", "extra.js", "week.html", "week.js", "week.css", "next.js", "radio.js", "qrdraw.js", "pages.js",
   "box.html", "box.js", "labels.html", "labels.js", "guest.html", "guest.js", "sheets.css",
@@ -22,6 +22,8 @@ self.addEventListener("fetch", (e) => {
   // Network first so updates show straight away; fall back to the cached copy when offline.
   e.respondWith(
     fetch(e.request, { cache: "no-cache" }).then((res) => {
+      // Only a good answer replaces the saved copy; an error page (computer off, Cloudflare answering for it) never does
+      if (!res.ok) return caches.match(e.request).then((r) => r || res);
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy));
       return res;

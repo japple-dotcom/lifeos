@@ -1,6 +1,7 @@
 """Is this request from a browser on this computer itself (not a phone coming through Tailscale Serve)?
 
-Tailscale Serve hands phone requests to Life OS from 127.0.0.1, so "the connection is from loopback" isn't enough.
+Tailscale Serve and the Cloudflare tunnel hand phone requests to Life OS from 127.0.0.1, so "the connection is from
+loopback" isn't enough.
 A request only counts as this computer when it comes from loopback, is addressed to localhost/127.0.0.1, and
 carries no proxy or Tailscale headers. Used for "this computer only" actions (Quit, the setup page, the household
 key page).
@@ -10,7 +11,7 @@ from __future__ import annotations
 import ipaddress
 
 PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded", "x-real-ip",
-                 "tailscale-user-login", "tailscale-user-name")
+                 "tailscale-user-login", "tailscale-user-name", "x-lifeos-via", "cf-connecting-ip", "cf-ray")
 LOCAL_NAMES = ("localhost", "127.0.0.1", "::1", "[::1]", "testserver", "testclient")
 
 

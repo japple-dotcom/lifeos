@@ -93,7 +93,7 @@ def test_a_day_in_the_app(base_url, browser):
     # Sign in while Life OS can't be reached: say why there are no names, and try again once it's back
     page.route("**/api/people", lambda route: route.abort())
     page.goto(f"{url}/app/")
-    page.get_by_role("alert").filter(has_text="Tailscale is connected on this phone").wait_for()
+    page.get_by_role("alert").filter(has_text="Check this phone is online").wait_for()
     page.get_by_label("Household key").fill("demo")
     page.get_by_role("button", name="Sign in").click()
     page.get_by_role("alert").filter(has_text="Can't reach Life OS").wait_for()

@@ -275,6 +275,8 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         response = await call_next(request)
         if request.url.path.startswith("/app"):
             response.headers["Cache-Control"] = "no-cache"
+        # Life OS's own answer (the Cloudflare front door tells these apart from "the computer is off")
+        response.headers["X-LifeOS"] = __version__
         return response
 
     @app.middleware("http")
@@ -282,7 +284,10 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         """The app's own pages are the only website allowed to make changes through /api."""
         if request.method != "GET" and request.url.path.startswith("/api/"):
             origin = request.headers.get("origin")
-            if origin and origin.rstrip("/") not in {s.public_url, f"{request.url.scheme}://{request.url.netloc}"}:
+            ours = {s.public_url, f"{request.url.scheme}://{request.url.netloc}"}
+            if request.headers.get("x-forwarded-host"):  # the address the phone used (Cloudflare or Tailscale)
+                ours.add(f"https://{request.headers['x-forwarded-host']}")
+            if origin and origin.rstrip("/") not in ours:
                 return JSONResponse({"detail": "Request from another website blocked."}, status_code=403)
         return await call_next(request)
 
