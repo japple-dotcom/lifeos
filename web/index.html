@@ -1189,6 +1189,20 @@
           <input type="file" id="sys-file" accept=".zip,application/zip" aria-describedby="sys-file-hint">
         </div>
         <div class="check-row" id="sys-autostart-row" hidden><input type="checkbox" id="sys-autostart"><label for="sys-autostart">Start Life OS when this computer starts</label></div>
+        <details id="phone-signin">
+          <summary>Sign in a phone</summary>
+          <div class="stack">
+            <p class="hint" id="phone-signin-hint">Shows a code to scan with the phone's camera. It signs that phone in as the person you choose, once, within 10 minutes. No household key needed.</p>
+            <div class="btn-row" id="phone-signin-people"></div>
+            <p id="phone-signin-status" role="status" aria-live="polite"></p>
+            <figure id="phone-signin-code" class="stack" hidden>
+              <div id="phone-signin-qr"></div>
+              <figcaption id="phone-signin-cap"></figcaption>
+              <p class="hint">Or open this link on the phone (it works once):</p>
+              <code id="phone-signin-link"></code>
+            </figure>
+          </div>
+        </details>
         <details id="phone-access">
           <summary>Set up phone access</summary>
           <div class="stack">

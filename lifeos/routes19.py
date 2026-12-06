@@ -76,6 +76,17 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
         svc.store.log_event("phone_access", f"{'ok ' + r['url'] if r.get('ok') else 'not yet'} by {person}")
         return r
 
+    # ---------- Settings > Sign in a phone: a one-time QR code (no menu bar icon needed) ----------
+    @app.post("/api/phones/sign-in-code")
+    def api_sign_in_code(body: dict = BODY, person: str = Depends(person_dep)):
+        who = str(body.get("person") or person)
+        if who not in (svc.settings.household.get("adults") or ["me"]):
+            raise HTTPException(400, "Choose one of the grown-ups.")
+        r = phones.sign_in_code(svc, who)
+        if r.get("ok"):
+            svc.store.log_event("phone_sign_in_code", f"for {who} by {person}")
+        return r
+
     # ---------- the Google sign-in file (Settings > Google accounts) ----------
     @app.post("/api/accounts/client")
     def api_google_client(body: dict = BODY, person: str = Depends(person_dep)):

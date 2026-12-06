@@ -1,5 +1,10 @@
 # What's new
 
+## 0.23.1
+**Sign in a phone from Settings.** Settings > Updates and this computer > Sign in a phone shows a code for each grown-up
+to scan with the phone's camera: it signs that phone in once, within 10 minutes, with no household key and no need for
+the menu bar icon. There's a link to open on the phone too. Only someone already signed in as a grown-up can make one.
+
 ## 0.23.0
 **One free address for both phones, no Tailscale.** Life OS can now be reached through a free Cloudflare address
 (lifeos.<your-name>.workers.dev). Cloudflare passes each request to Life OS on the home computer through a

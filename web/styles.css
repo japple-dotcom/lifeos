@@ -497,3 +497,9 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 650; min-
 .wh-block .row.two { gap: 0.5rem; }
 .wh-block input[type=time] { padding-inline: 0.4rem; }
 .wh-block .meta:empty { display: none; }
+
+/* Settings > Sign in a phone (v0.23.1) */
+#phone-signin-code { margin: 0; }
+#phone-signin-qr svg { border-radius: 8px; max-width: 100%; height: auto; }
+#phone-signin-link { display: block; overflow-wrap: anywhere; font-size: 0.85rem; padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border); border-radius: 6px; user-select: all; }

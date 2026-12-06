@@ -679,6 +679,11 @@ def test_v016_bills_trips_school_run_admin_hour_goals_and_setup(base_url, browse
     page.locator("#setup-all-groups li").first.wait_for()
     assert "of 16 done" in page.locator("#setup-all-count").inner_text()
     assert page.locator("#setup-all-groups h3").count() == 3
+    # Settings: sign in a phone (the sample household has no https address, so it says what to do first)
+    page.locator("#phone-signin summary").click()
+    page.get_by_role("button", name="Code for Sue's phone").click()
+    page.locator("#phone-signin-status").filter(has_text="https://").wait_for()
+    assert page.locator("#phone-signin-code").is_hidden()
     assert errors == []
     ctx.close()
 

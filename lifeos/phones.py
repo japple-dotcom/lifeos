@@ -50,6 +50,18 @@ def join_link(svc, code: str) -> str:
     return f"{base}/app/?join={code}"
 
 
+def sign_in_code(svc, person: str) -> dict:
+    """Settings > Sign in a phone: a one-time code for one adult (10 minutes, single use), as a link and QR rows
+    for the app to draw. Only on an https address phones can reach (Cloudflare or Tailscale)."""
+    from . import qr
+    if not (svc.settings.public_url or "").startswith("https://"):
+        return {"ok": False, "problem": "Put the address phones use in Settings > Updates and this computer > Keys and "
+                                        "addresses first (it starts with https://)."}
+    link = join_link(svc, make_code(person))
+    rows = ["".join("1" if d else "0" for d in row) for row in qr.matrix(link)]
+    return {"ok": True, "person": person, "link": link, "qr": rows, "minutes": JOIN_SECONDS // 60}
+
+
 # ---------- Tailscale Serve ----------
 CANDIDATES = {
     "darwin": ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"],

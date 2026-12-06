@@ -62,3 +62,44 @@ def test_front_door_files_are_in_place():
     code = (root / "src" / "index.js").read_text()
     assert 'const LIFEOS = "http://127.0.0.1:8800"' in code
     assert "x-lifeos-via" in code and "THIS_COMPUTER_ONLY" in code
+
+
+# ---------- 0.23.1: Settings > Sign in a phone ----------
+def test_a_grown_up_can_make_a_one_time_sign_in_code_for_another_phone(svc):
+    household_svc(svc)
+    c = client_for(svc)  # signed in over plain http first (a secure cookie wouldn't come back to the test client)
+    svc.settings.public_url = "https://lifeos.joes-house.workers.dev"
+    r = c.post("/api/phones/sign-in-code", json={"person": "wife"}).json()
+    assert r["ok"] and r["person"] == "wife" and r["minutes"] == 10
+    assert r["link"].startswith("https://lifeos.joes-house.workers.dev/app/?join=")
+    assert set("".join(r["qr"])) <= {"0", "1"} and len(r["qr"]) >= 21
+    code = r["link"].split("join=")[1]
+    from starlette.testclient import TestClient
+
+    from lifeos.app import create_app
+    phone = TestClient(create_app(svc, run_scheduler=False))
+    ok = phone.post("/api/login", json={"join": code})
+    assert ok.status_code == 200 and ok.json()["person"] == "wife"
+    again = TestClient(create_app(svc, run_scheduler=False)).post("/api/login", json={"join": code})
+    assert again.status_code == 401  # once only
+
+
+def test_sign_in_codes_need_a_grown_up_and_an_https_address(svc):
+    household_svc(svc)
+    from starlette.testclient import TestClient
+
+    from lifeos.app import create_app
+    nobody = TestClient(create_app(svc, run_scheduler=False))
+    assert nobody.post("/api/phones/sign-in-code", json={"person": "me"}).status_code == 401
+    c = client_for(svc)
+    assert c.post("/api/phones/sign-in-code", json={"person": "kids"}).status_code == 400
+    svc.settings.public_url = "http://localhost:8800"
+    r = c.post("/api/phones/sign-in-code", json={"person": "me"}).json()
+    assert r["ok"] is False and "https://" in r["problem"]
+
+
+def test_sign_in_a_phone_is_in_settings():
+    root = Path(__file__).resolve().parent.parent
+    index = (root / "web" / "index.html").read_text()
+    assert 'id="phone-signin"' in index and 'id="phone-signin-status" role="status"' in index
+    assert "/api/phones/sign-in-code" in (root / "web" / "extra.js").read_text()

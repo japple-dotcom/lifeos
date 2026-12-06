@@ -253,7 +253,7 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
                 link = phones.join_link(svc, phones.make_code(p))
                 cards.append(f'<figure>{qr.svg(link, 220, f"Sign in as {name}")}<figcaption>{name}\'s phone</figcaption></figure>')
             codes = ('<h2>Or scan with the phone\'s camera</h2><p>Each code signs one phone in as that person, once, '
-                     'within 10 minutes. The phone needs Tailscale switched on.</p><div class="codes">' + "".join(cards) + "</div>")
+                     'within 10 minutes.</p><div class="codes">' + "".join(cards) + "</div>")
         else:
             codes = ("<p class='hint'>To sign phones in by scanning a code, set up phone access first (Settings &gt; "
                      "Updates and this computer &gt; Set up phone access).</p>")

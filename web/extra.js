@@ -498,9 +498,34 @@
     setTimeout(() => window.dispatchEvent(new HashChangeEvent("hashchange")), 400);
   }));
 
+  // ---------- Settings: sign in a phone by QR code (from the app itself, no menu bar icon needed) ----------
+  async function signInPhones() {
+    const box = $("#phone-signin-people");
+    if (!box || box.childElementCount) return;
+    const people = await quiet(api("/api/people"));
+    if (!people) return;
+    box.replaceChildren(...people.map((p) => el("button", { type: "button", class: "btn btn-secondary",
+      text: `Code for ${p.name}'s phone`, onclick: (ev) => busy(ev.currentTarget, () => showSignIn(p)) })));
+  }
+  let signInTimer = 0;
+  async function showSignIn(p) {
+    const st = $("#phone-signin-status"), fig = $("#phone-signin-code");
+    const r = await api("/api/phones/sign-in-code", { method: "POST", body: { person: p.id } });
+    clearTimeout(signInTimer);
+    if (!r.ok) { fig.hidden = true; st.textContent = r.problem; return; }
+    $("#phone-signin-qr").replaceChildren(window.LifeOSQR.draw(r.qr, 240, `Sign-in code for ${p.name}'s phone`));
+    $("#phone-signin-cap").textContent = `${p.name}'s phone: point the camera at this code and tap the link.`;
+    $("#phone-signin-link").textContent = r.link;
+    fig.hidden = false;
+    st.textContent = `Code for ${p.name} ready. It works once, for ${r.minutes} minutes.`;
+    signInTimer = setTimeout(() => { fig.hidden = true; st.textContent = "That code has run out. Make a new one if you need it."; },
+      r.minutes * 60000);
+  }
+
   // ---------- Settings: phone access ----------
   async function settings() {
     googleClient();
+    signInPhones();
     const r = await quiet(api("/api/system/phone-access"));
     if (!r) return;
     const st = $("#phone-access-status");
