@@ -1212,6 +1212,20 @@
             </figure>
           </div>
         </details>
+        <details id="move-server">
+          <summary>Move Life OS to a server</summary>
+          <div class="stack">
+            <p class="hint">So Life OS keeps working when this computer is off. Set up the server first (Claude gives you the script for it). Then this moves everything across: to-dos, settings, Google sign-ins and notifications. Phones keep the same address and stay signed in.</p>
+            <p class="hint">Nothing here is deleted: a full copy is kept on this computer first, and you can switch back to it at any time.</p>
+            <button type="button" class="btn btn-secondary btn-block" id="move-go">Move Life OS to the server…</button>
+            <div id="move-confirm" class="stack" hidden>
+              <p>Sure? Life OS will move now. This computer then stops doing Life OS jobs, so nothing happens twice.</p>
+              <button type="button" class="btn btn-primary btn-block" id="move-yes">Yes, move Life OS to the server now</button>
+              <button type="button" class="btn btn-secondary btn-block" id="move-no">Not now</button>
+            </div>
+            <p id="move-status" role="status" aria-live="polite"></p>
+          </div>
+        </details>
         <details id="phone-access">
           <summary>Set up phone access</summary>
           <div class="stack">

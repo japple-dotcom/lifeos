@@ -1,5 +1,15 @@
 # What's new
 
+## 0.24.0
+**Ready to move Life OS to an always-on server.** Settings, Updates and this computer, **Move Life OS to a server**
+copies everything (to-dos, settings, Google and Spotify sign-ins, files) to a server that's waiting for it, in one
+tap, with no keys to type. The phones keep the same address and stay signed in. Before anything moves, a full copy is
+kept on this computer (in a "before-move" folder), and this computer stops doing anything itself, so nothing happens
+twice. To go back, open Life OS on this computer and press **Use this computer again**.
+The move only works through your own Cloudflare address, with a one-off code that runs out after an hour or three
+uses. The backup passphrase never travels: set the server's own backups in Settings, Backups.
+Setting up the server: `scripts/install-server.sh` (see `docs/server.md`).
+
 ## 0.23.8
 **Fixed: the radio stopping after a break in the car.** When the car (or headphones) had already restarted the music
 over Bluetooth, Spotify refused Life OS's "carry on" and the programme ended. Now Life OS sees the music is playing and

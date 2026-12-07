@@ -194,6 +194,14 @@ lifeos/                 the service
                         Only plays/pauses/seeks/shuffles Spotify: no other powers. routes22.py = its routes;
                         /radio/spotify/callback is unauthenticated but needs a single-use 15-minute state.
                         web/radio.js = the Radio dialog (Today) and Settings, Radio ("Programmes" in the UI)
+  move.py               v0.24 move to a server: start() keeps a before-move-<stamp> copy and makes a one-off code (60 min,
+                        3 downloads, 10 wrong -> locked); bundle() = offsite bundle encrypted with the code; done() puts
+                        this computer off duty (state "moved": no scheduler, everything 410 + X-LifeOS-Moved except
+                        /api/move/* and /moved); undo() is_local only; receive() fills an EMPTY home (never overwrites),
+                        clears the old offsite folder. routes24.py = its routes; scripts/movein.py = the waiting server
+                        (127.0.0.1:8800, /health X-LifeOS-Waiting, POST /api/move/pull fetches LIFEOS_MOVE_SOURCE https
+                        only); scripts/install-server.sh = Ubuntu/Oracle installer (lifeos user, /opt/lifeos venv,
+                        /var/lib/lifeos/home, systemd, cloudflared). Runbook and revert points: docs/server.md
   dates.py              fmt(): "%-d" -> "%#d" on Windows; use strftime(_dfmt("...")) for day numbers
   cast.py               Google speakers with no Home Assistant: mDNS discovery (_googlecast._tcp, stdlib) and Cast v2
                         (TLS :8009, hand-encoded protobuf, Default Media Receiver LAUNCH + LOAD). play() a clip URL
@@ -247,6 +255,10 @@ Cloudflare front door (v0.23, `cloudflare/`): Worker `lifeos` at https://lifeos.
 Joe's Mac, binary in ~/.cloudflared). Deployed from here with the Cloudflare connector (multipart script upload with a
 `vpc_service` binding, no assets: when the Mac is off the app's files come from raw.githubusercontent.com/.../main/web).
 Redeploy after changing cloudflare/src/index.js; `node --test cloudflare/test/*.test.mjs`.
+v0.24: the Worker also takes a `SERVER` binding (an always-on server's tunnel) and prefers it once it answers as Life
+OS; routes `/_server/move/pull`, `/_mac/move/bundle|done` carry the move (docs/server.md). Deployed version
+cab6c169-38d8-4c3f-ac80-974bca2a589e (MAC only); the one before the move routes is 27d5d81b-ddf4-47a9-8663-0c8865f52af9.
+Life OS must never run in two places: a moved Mac stays off duty until someone presses Use this computer again on it.
 
 ## UI patterns (web/app.js)
 

@@ -33,4 +33,15 @@ phone ──https──> Cloudflare Worker "lifeos" (lifeos.<you>.workers.dev)
    `https://lifeos.<you>.workers.dev/auth/google/callback` to the Google OAuth client's redirect URIs before connecting
    a Google account again (and the Spotify redirect for the radio).
 
+## Moving to a server (v0.24)
+
+With a second binding, `SERVER` (Workers VPC service `lifeos-server` over its own tunnel), the Worker sends everything
+to the server once its `/health` answers as Life OS (checked every 30 s; 3 s timeout), and to the Mac until then. The
+move uses three fixed routes: `POST /_server/move/pull` (to the waiting server), `GET /_mac/move/bundle` and
+`POST /_mac/move/done` (to the Mac's `/api/move/*`, with the one-off move code). Every other `/_server/` and `/_mac/`
+path is 404. A Mac that has moved answers `X-LifeOS-Moved`, which counts as "computer off". Runbook: `docs/server.md`.
+
+Deployed now: only the `MAC` binding (the move routes answer "no server yet"). Before v0.24 the deployed version was
+`27d5d81b-ddf4-47a9-8663-0c8865f52af9` (roll back to it in Deployments if ever needed).
+
 Tests: `node --test cloudflare/test/*.test.mjs` (run in CI with the Python tests).

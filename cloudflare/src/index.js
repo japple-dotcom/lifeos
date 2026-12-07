@@ -26,6 +26,36 @@ const SPOOFABLE = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "
 export const COMPUTER_OFF = "Can't reach Life OS: its computer is off, asleep or offline. What you add or tick is " +
   "kept on this phone and sent when it's back.";
 
+// v0.24, moving to a server: with a SERVER binding (Life OS on an always-on server, its own tunnel), requests go to
+// the server once it answers as Life OS, and to the Mac (MAC) until then. The move itself uses two fixed routes:
+//   /_server/move/pull   -> the waiting server (scripts/movein.py), started from Settings on the Mac
+//   /_mac/move/bundle|done -> the Mac's /api/move/*, which the server calls with the move code
+// Nothing ever goes to both: once the server is running the Mac is off duty and answers "moved" (X-LifeOS-Moved),
+// which counts as "computer off" here.
+let serverState = { ready: false, at: 0 };
+const READY_FOR_MS = 30000;
+const NOT_READY_FOR_MS = 15000;
+
+export function resetServerState() { serverState = { ready: false, at: 0 }; }
+
+async function serverReady(env) {
+  if (!env.SERVER) return false;
+  const age = Date.now() - serverState.at;
+  if (age < (serverState.ready ? READY_FOR_MS : NOT_READY_FOR_MS)) return serverState.ready;
+  let ready = false;
+  try {
+    const ask = env.SERVER.fetch(new Request(`${LIFEOS}/health`, { headers: { "x-lifeos-via": "cloudflare" } }));
+    const late = new Promise((_, no) => setTimeout(() => no(new Error("slow")), 3000)); // never hold a phone up long
+    const r = await Promise.race([ask, late]);
+    ready = r.ok && !!r.headers.get("x-lifeos") && !r.headers.get("x-lifeos-waiting") && !r.headers.get("x-lifeos-moved");
+  } catch { ready = false; }
+  serverState = { ready, at: Date.now() };
+  return ready;
+}
+
+const json = (status, body) => new Response(JSON.stringify(body), {
+  status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -35,21 +65,49 @@ export default {
         status: 403, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
     }
+    // ---- the move (v0.24) ----
+    if (url.pathname.startsWith("/_server/")) {
+      if (url.pathname !== "/_server/move/pull" || request.method !== "POST") return json(404, { detail: "Not here." });
+      if (!env.SERVER) return json(404, { detail: "No server is connected to Life OS yet: set the server up first." });
+      try {
+        const res = await env.SERVER.fetch(toComputer(request, url, "/api/move/pull"));
+        resetServerState(); // it may be Life OS from now on
+        return res;
+      } catch {
+        return json(502, { detail: "The server isn't answering. Check it's switched on and set up, then try again." });
+      }
+    }
+    if (url.pathname.startsWith("/_mac/")) {
+      const allowed = { "/_mac/move/bundle": "GET", "/_mac/move/done": "POST" };
+      if (allowed[url.pathname] !== request.method) return json(404, { detail: "Not here." });
+      try {
+        return await env.MAC.fetch(toComputer(request, url, url.pathname.replace("/_mac/", "/api/")));
+      } catch {
+        return json(502, { detail: "The old computer isn't answering: wake it up, then try again." });
+      }
+    }
+    // ---- everything else: the server once it's running, otherwise the Mac ----
+    const onServer = await serverReady(env);
+    const backend = onServer ? env.SERVER : env.MAC;
     const forward = toComputer(request, url);
     let res;
     try {
-      res = await env.MAC.fetch(forward);
+      res = await backend.fetch(forward);
     } catch {
+      if (onServer) resetServerState();
       return computerOff(request, env, url);
     }
     // Life OS marks its own answers (X-LifeOS). A server error without that mark came from the tunnel: Life OS
-    // isn't running, or the computer can't be reached.
-    if (res.status >= 500 && !res.headers.get("x-lifeos")) return computerOff(request, env, url);
+    // isn't running, or the computer can't be reached. A computer Life OS has moved away from counts as off too.
+    if ((res.status >= 500 && !res.headers.get("x-lifeos")) || res.headers.get("x-lifeos-moved")) {
+      if (onServer) resetServerState();
+      return computerOff(request, env, url);
+    }
     return fromComputer(res, url);
   },
 };
 
-export function toComputer(request, url) {
+export function toComputer(request, url, path = url.pathname) {
   const headers = new Headers(request.headers);
   for (const h of SPOOFABLE) headers.delete(h);
   headers.set("x-forwarded-for", request.headers.get("cf-connecting-ip") || "0.0.0.0");
@@ -57,7 +115,7 @@ export function toComputer(request, url) {
   headers.set("x-forwarded-host", url.host);
   headers.set("x-lifeos-via", "cloudflare"); // never "this computer", whatever else the request says
   const hasBody = !["GET", "HEAD"].includes(request.method);
-  return new Request(LIFEOS + url.pathname + url.search, {
+  return new Request(LIFEOS + path + url.search, {
     method: request.method, headers, body: hasBody ? request.body : undefined, redirect: "manual",
     ...(hasBody ? { duplex: "half" } : {}), // a streamed body (Node and newer runtimes ask for this)
   });

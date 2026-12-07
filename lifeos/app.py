@@ -259,9 +259,14 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         log.warning("SETUP: %s", prob)
     limiter = LoginLimiter()
 
+    from . import move
+    off_duty = bool(move.moved(svc))  # v0.24: Life OS has moved to another computer; this one runs nothing
+    if off_duty:
+        log.warning("Life OS has moved to %s: this computer is off duty (no background jobs)", move.moved(svc).get("to"))
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        sched = start_scheduler(agent) if run_scheduler and s.loops else None
+        sched = start_scheduler(agent) if run_scheduler and s.loops and not off_duty else None
         yield
         if sched:
             sched.shutdown(wait=False)
@@ -278,6 +283,28 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         # Life OS's own answer (the Cloudflare front door tells these apart from "the computer is off")
         response.headers["X-LifeOS"] = __version__
         return response
+
+    @app.middleware("http")
+    async def moved_away(request: Request, call_next):
+        """After a move (v0.24) every call says where Life OS is now; the front door counts it as "computer off"."""
+        if not off_duty and not move.moved(svc):
+            return await call_next(request)
+        path = request.url.path
+        if path.startswith("/api/move/") or path == "/moved":
+            return await call_next(request)
+        info = move.moved(svc)
+        to = info.get("to", "")
+        if path == "/health":
+            return JSONResponse({"ok": False, "moved": True, "to": to}, headers={move.MOVED_HEADER: "1"})
+        if request.method == "GET" and path.startswith("/app") and is_local_request(request):
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse("/moved", status_code=303)
+        return JSONResponse({"detail": f"Life OS has moved to the server: open {to}/app/ instead.", "moved": True,
+                             "to": to}, status_code=410, headers={move.MOVED_HEADER: "1"})
+
+    def is_local_request(request: Request) -> bool:
+        from .localonly import is_local
+        return is_local(request)
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
@@ -1839,6 +1866,10 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
     # ---------- v0.22: Life OS Radio ----------
     from . import routes22
     routes22.add_routes(app, svc, agent, SimpleNamespace(current_person=current_person))
+
+    # ---------- v0.24: moving Life OS to another computer ----------
+    from . import routes24
+    routes24.add_routes(app, svc, agent, SimpleNamespace(current_person=current_person))
     return app
 
 

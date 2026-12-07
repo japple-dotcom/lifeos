@@ -522,10 +522,50 @@
       r.minutes * 60000);
   }
 
+  // ---------- Settings: move Life OS to a server (v0.24) ----------
+  // The server is reached through the Cloudflare address (/_server/move/pull goes to it, everything else still to
+  // this computer until the server is running), so the move has to start from that address.
+  function moveServer() {
+    const go = $("#move-go");
+    if (!go || go.dataset.ready) return;
+    go.dataset.ready = "1";
+    const box = $("#move-confirm"), st = $("#move-status");
+    go.addEventListener("click", () => { box.hidden = false; $("#move-yes").focus(); });
+    $("#move-no").addEventListener("click", () => { box.hidden = true; st.textContent = ""; go.focus(); });
+    $("#move-yes").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+      const access = await quiet(api("/api/system/phone-access"));
+      const home = access && access.url ? access.url.replace(/\/$/, "") : "";
+      if (!home.startsWith("https://")) {
+        st.textContent = "First set the address phones use (it starts with https://) in Keys and addresses.";
+        return;
+      }
+      if (home !== location.origin) {
+        st.textContent = `Open Life OS at ${home} (on a phone or this computer) and move from there: the server is reached through that address.`;
+        return;
+      }
+      st.textContent = "Copying Life OS to the server… this can take a minute.";
+      const start = await api("/api/move/start", { method: "POST" });
+      let r, body = {};
+      try {
+        r = await fetch("/_server/move/pull", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: start.code }) });
+        body = await r.json().catch(() => ({}));
+      } catch { r = null; }
+      if (!r || !r.ok) {
+        st.textContent = (body && body.detail) || "The server didn't answer. Check it's set up and running, then try again. Nothing has changed here.";
+        return;
+      }
+      box.hidden = true;
+      st.textContent = "Moved. Life OS now runs on the server; this computer has stopped its jobs. The page reloads in a moment.";
+      setTimeout(() => location.reload(), 15000);
+    }));
+  }
+
   // ---------- Settings: phone access ----------
   async function settings() {
     googleClient();
     signInPhones();
+    moveServer();
     const r = await quiet(api("/api/system/phone-access"));
     if (!r) return;
     const st = $("#phone-access-status");

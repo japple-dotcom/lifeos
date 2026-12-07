@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import worker, { COMPUTER_OFF } from "../src/index.js";
+import worker, { COMPUTER_OFF, resetServerState } from "../src/index.js";
 
 const ORIGIN = "https://lifeos.example.workers.dev";
 
@@ -94,4 +94,58 @@ test("computer off with no built-in copy: the app's files come from the project 
   }
   assert.deepEqual(asked, ["https://raw.githubusercontent.com/japple-dotcom/lifeos/main/web/app.js",
     "https://raw.githubusercontent.com/japple-dotcom/lifeos/main/web/index.html"]);
+});
+
+// ---------- v0.24: moving to a server ----------
+const waiting = () => new Response('{"waiting":true}', { headers: { "x-lifeos-waiting": "1" } });
+
+test("until the server runs Life OS, everything still goes to the Mac", async () => {
+  resetServerState();
+  const MAC = mac(() => lifeos('{"from":"mac"}'));
+  const SERVER = mac((req) => (new URL(req.url).pathname === "/health" ? waiting() : lifeos('{"from":"server"}')));
+  const res = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
+  assert.equal((await res.json()).from, "mac");
+  assert.deepEqual(SERVER.seen.map((r) => new URL(r.url).pathname), ["/health"]); // only asked if it's ready
+});
+
+test("once the server runs Life OS, everything goes there and the Mac isn't asked", async () => {
+  resetServerState();
+  const MAC = mac(() => lifeos('{"from":"mac"}'));
+  const SERVER = mac(() => lifeos('{"from":"server"}'));
+  const a = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
+  const b = await worker.fetch(new Request(`${ORIGIN}/api/todos`, { method: "POST", body: "{}" }), { MAC, SERVER });
+  assert.equal((await a.json()).from, "server");
+  assert.equal((await b.json()).from, "server");
+  assert.equal(MAC.seen.length, 0);
+  assert.equal(SERVER.seen.filter((r) => new URL(r.url).pathname === "/health").length, 1); // remembered
+});
+
+test("a Mac Life OS has moved away from counts as off, never as an answer", async () => {
+  resetServerState();
+  const MAC = mac(new Response('{"detail":"moved"}', { status: 410, headers: { "x-lifeos-moved": "1" } }));
+  const res = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC });
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get("x-lifeos-offline"), "1");
+});
+
+test("the move routes go to the right computer, and nothing else does", async () => {
+  resetServerState();
+  const MAC = mac(() => lifeos("bundle"));
+  const SERVER = mac(() => lifeos('{"ok":true}'));
+  const pull = await worker.fetch(new Request(`${ORIGIN}/_server/move/pull`, { method: "POST", body: '{"code":"X"}' }),
+    { MAC, SERVER });
+  assert.equal(pull.status, 200);
+  assert.equal(SERVER.seen[0].url, "http://127.0.0.1:8800/api/move/pull");
+  const bundle = await worker.fetch(new Request(`${ORIGIN}/_mac/move/bundle`, { headers: { "x-lifeos-move": "CODE" } }),
+    { MAC, SERVER });
+  assert.equal(await bundle.text(), "bundle");
+  assert.equal(MAC.seen[0].url, "http://127.0.0.1:8800/api/move/bundle");
+  assert.equal(MAC.seen[0].headers.get("x-lifeos-move"), "CODE");
+  for (const [path, method] of [["/_mac/api/me", "GET"], ["/_mac/move/bundle", "POST"], ["/_server/api/me", "GET"],
+    ["/_server/move/pull", "GET"]]) {
+    const r = await worker.fetch(new Request(ORIGIN + path, { method }), { MAC, SERVER });
+    assert.equal(r.status, 404, `${method} ${path}`);
+  }
+  const none = await worker.fetch(new Request(`${ORIGIN}/_server/move/pull`, { method: "POST", body: "{}" }), { MAC });
+  assert.equal(none.status, 404); // no server connected yet
 });
