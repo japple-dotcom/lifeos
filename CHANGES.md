@@ -1,5 +1,10 @@
 # What's new
 
+## 0.23.8
+**Fixed: the radio stopping after a break in the car.** When the car (or headphones) had already restarted the music
+over Bluetooth, Spotify refused Life OS's "carry on" and the programme ended. Now Life OS sees the music is playing and
+carries on counting songs. Later breaks say "Later today" for the diary, so "Coming up" only means the next song.
+
 ## 0.23.7
 **Radio: a better voice on the phone.** Breaks on a phone are now read by the phone's own voice (on a Pixel, Google's
 natural British voice) instead of this computer's. Settings, Radio, "Voice for breaks on a phone" switches back.

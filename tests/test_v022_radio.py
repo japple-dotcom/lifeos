@@ -583,3 +583,36 @@ def test_nothing_is_said_twice_in_one_journey(svc, monkeypatch):
     one = radio.life_parts(svc, show, now, True, seen)
     two = radio.life_parts(svc, show, now, False, seen)
     assert "Dentist" in one[0]["text"] and two == []
+
+
+def test_spotify_already_playing_again_after_a_break_is_fine(svc, monkeypatch):
+    ready(svc)
+    connect(svc)
+    patch_audio(monkeypatch, [])
+    t = [1000.0]
+    monkeypatch.setattr(radio, "clock", lambda: t[0])
+
+    class CarRestarts(FakeSpotify):
+        def play(self, device_id, context_uri=""):
+            self.calls.append(("play", device_id, context_uri))
+            if len(self.calls) > 2:  # after the first start, the car has already restarted the music
+                raise radio.SpotifyError("Spotify answered 403: Player command failed: Restriction violated.", 403)
+    sp = CarRestarts()
+    show = radio.save_show(svc, {"name": "Drive", "days": ["mon"], "device": "phone", "every": 1, "parts": ["time"],
+                                 "intro": False})
+    radio.start(svc, "me", show["id"], sp=sp)
+    radio.break_now(svc, "me", sp=sp)
+    b = radio.now_view(svc, "me", listening=True)["break"]
+    view = radio.break_done(svc, "me", b["id"], sp=sp)
+    assert view["state"] == "playing" and not view["note"]
+    sp.playing = False  # and if it really isn't playing: keep the show going, say what to do
+
+    class Stuck(CarRestarts):
+        def state(self):
+            return {**super().state(), "is_playing": False}
+    sp2 = Stuck()
+    sp2.calls = list(sp.calls)
+    radio.break_now(svc, "me", sp=sp2)
+    b = radio.now_view(svc, "me", listening=True)["break"]
+    view = radio.break_done(svc, "me", b["id"], sp=sp2)
+    assert view["state"] == "playing" and "press play" in view["note"]

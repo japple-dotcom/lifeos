@@ -743,7 +743,7 @@ def life_parts(svc, show: dict, now: datetime, first: bool = True, said: set | N
                 break
         if not out:
             return "Nothing else in the diary today." if first else ""
-        return ("Coming up: " if not first else "Today's diary: ") + "; ".join(out) + "."
+        return ("Later today: " if not first else "Today's diary: ") + "; ".join(out) + "."
 
     def todos_text():
         from . import todos
@@ -1057,6 +1057,20 @@ def _resume(svc, s: dict, sp: Spotify) -> None:
                     except SpotifyError as e:
                         log.info("radio seek: %s", e)
         except SpotifyError as e:
+            if e.status == 403 and "restriction" in str(e).lower():
+                # Spotify says no when the music is already playing again (a car or headphones often restart it
+                # over Bluetooth when the break ends). Playing is all we wanted: carry on counting songs.
+                if _playing_now(sp):
+                    s["state"], s["break"], s["mid_song"] = "playing", None, False
+                    return
+                time.sleep(RETRY_WAIT)
+                try:
+                    sp.play(dev)
+                except SpotifyError as again:
+                    if not _playing_now(sp):
+                        s["note"] = f"Spotify wouldn't carry on by itself ({again}); press play and the radio carries on."
+                s["state"], s["break"], s["mid_song"] = "playing", None, False
+                return
             if e.status != 404:
                 raise
             # A Google speaker leaves Spotify's list while it's speaking: look for it again for a few seconds.
@@ -1074,6 +1088,13 @@ def _resume(svc, s: dict, sp: Spotify) -> None:
         _end(svc, s, f"Spotify wouldn't carry on: {e}", tell=True)
         return
     s["state"], s["break"], s["mid_song"] = "playing", None, False
+
+
+def _playing_now(sp: Spotify) -> bool:
+    try:
+        return bool((sp.state() or {}).get("is_playing"))
+    except SpotifyError:
+        return False
 
 
 def _do_break(svc, s: dict, sp: Spotify, first: bool, upcoming: dict | None = None) -> None:
