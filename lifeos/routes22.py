@@ -107,6 +107,17 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
     def api_radio_break_done(body: dict = BODY, person: str = Depends(person_dep)):
         return {"now": radio.break_done(svc, person, str(body.get("id") or ""))}
 
+    # ---------- the car (an automation app on the phone calls these when Bluetooth connects/disconnects) ----------
+    @app.post("/api/radio/car-link")
+    def api_radio_car_link(person: str = Depends(person_dep)):
+        return {"token": radio.car_token(svc, make=True)}
+
+    @app.post("/radio/car/{token}", include_in_schema=False)
+    def radio_car(token: str, event: str = Query("connected")):
+        if not radio.car_token_ok(svc, token):
+            raise HTTPException(404, "Not found")
+        return _call(lambda: radio.car_event(svc, event))
+
     @app.get("/api/radio/now")
     def api_radio_now(listen: bool = False, person: str = Depends(person_dep)):
         return {"now": radio.now_view(svc, person, listening=listen)}

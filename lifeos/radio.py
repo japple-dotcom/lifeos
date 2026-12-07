@@ -56,7 +56,9 @@ DEFAULT_FEEDS = [
     {"name": "BBC Technology", "url": "https://feeds.bbci.co.uk/news/technology/rss.xml"},
     {"name": "BBC Health", "url": "https://feeds.bbci.co.uk/news/health/rss.xml"},
 ]
-DEFAULTS = {"client_id": "", "topics": [], "feeds": DEFAULT_FEEDS, "news_count": 3, "presenter": False}
+DEFAULTS = {"client_id": "", "topics": [], "feeds": DEFAULT_FEEDS, "news_count": 3, "presenter": False,
+            "phone_voice": "phone"}
+CAR_GAP = 120  # seconds: a second "connected" this soon after one (Bluetooth reconnecting) is ignored
 DEFAULT_SHOWS = [
     {"id": "commute", "name": "Commute", "auto": True, "mode": "work", "before": 45, "at": "07:30",
      "days": ["mon", "tue", "wed", "thu", "fri"], "length": 45, "device": "phone", "device_name": "",
@@ -126,6 +128,7 @@ def _name(svc, person: str) -> str:
 def cfg(svc) -> dict:
     c = {**DEFAULTS, **_jget(svc, CFG, {})}
     c.pop("shows", None)
+    c.pop("car_token", None)
     return c
 
 
@@ -182,6 +185,10 @@ def save_settings(svc, body: dict) -> dict:
         c["news_count"] = max(1, min(5, int(body.get("news_count") or 3)))
     if "presenter" in body:
         c["presenter"] = bool(body.get("presenter"))
+    if "phone_voice" in body:
+        if body.get("phone_voice") not in ("phone", "computer"):
+            raise RadioError("Choose the phone's voice or this computer's voice.")
+        c["phone_voice"] = body["phone_voice"]
     _save_all(svc, c=c)
     return cfg(svc)
 
@@ -273,7 +280,10 @@ def save_show(svc, body: dict) -> dict:
         raise RadioError("A programme runs for 10 minutes to 4 hours.")
     if not 1 <= every <= 10:
         raise RadioError("Have a break every 1 to 10 songs.")
-    show = {"name": name, "auto": bool(body.get("auto")), "mode": mode, "before": before, "at": at, "days": days,
+    start_on = body.get("start_on") or "time"
+    if start_on not in ("time", "car"):
+        raise RadioError("Choose whether it starts at its time or when your phone connects to the car.")
+    show = {"name": name, "auto": bool(body.get("auto")), "start_on": start_on, "mode": mode, "before": before, "at": at, "days": days,
             "length": length, "before_days": before_days, "fit": bool(body.get("fit")), "person": person, "device": device, "device_name": device_name,
             "device_id": device_id,
             "playlist": playlist_uri(str(body.get("playlist") or "")), "every": every, "parts": parts,
@@ -687,9 +697,10 @@ def _when(t: datetime) -> str:
     return t.strftime("%I:%M%p").lstrip("0").replace(":00", "").lower()
 
 
-def life_parts(svc, show: dict, now: datetime, first: bool = True) -> list[dict]:
+def life_parts(svc, show: dict, now: datetime, first: bool = True, said: set | None = None) -> list[dict]:
     """The household parts of a break, each isolated so one failing can't stop the rest. Later breaks in a show only
-    repeat the time and anything on the diary in the next 90 minutes."""
+    say the time and anything on the diary in the next 90 minutes; each diary item is said once a show (`said`)."""
+    said = said if said is not None else set()
     from . import bins, deliveries, garden, household, profiles, schoolkit
     want = set(show.get("parts") or [])
     today = now.date()
@@ -722,6 +733,10 @@ def life_parts(svc, show: dict, now: datetime, first: bool = True) -> list[dict]
             t = t.astimezone(now.tzinfo) if t.tzinfo else t.replace(tzinfo=now.tzinfo)
             if t < now or (not first and t > now + timedelta(minutes=90)):
                 continue
+            key = f"diary:{start}:{e.get('summary', '')}"
+            if key in said:
+                continue
+            said.add(key)
             who = [w for w in (e.get("who") or []) if w not in (me, "Family")]
             out.append(f"at {_when(t)}, {e.get('summary', 'something')}" + (f" for {' and '.join(who)}" if who else ""))
             if len(out) >= 3:
@@ -781,9 +796,30 @@ def life_parts(svc, show: dict, now: datetime, first: bool = True) -> list[dict]
     return parts
 
 
+def _words(title: str) -> set[str]:
+    return {w for w in _norm(title).split() if len(w) > 3}
+
+
+def same_story(a: str, b: str) -> bool:
+    """Two headlines about one story (feeds word the same story differently): most of their longer words shared."""
+    wa, wb = _words(a), _words(b)
+    if not wa or not wb:
+        return _norm(a) == _norm(b)
+    return len(wa & wb) / min(len(wa), len(wb)) >= 0.6
+
+
 def news_for_break(svc, said: set[str], fetch=None) -> list[dict]:
+    """Headlines not yet read in this show, and never two about the same story."""
     n = cfg(svc)["news_count"]
-    return [h for h in headlines(svc, fetch) if _norm(h["title"]) not in said][:n]
+    told = [t[5:] for t in said if t.startswith("news:")]
+    out: list[dict] = []
+    for h in headlines(svc, fetch, limit=40):
+        if any(same_story(h["title"], t) for t in told + [x["title"] for x in out]):
+            continue
+        out.append(h)
+        if len(out) >= n:
+            break
+    return out
 
 
 SCRIPT_TOOL = {
@@ -887,7 +923,8 @@ def _public(s: dict) -> dict:
             "device": s.get("device_name", ""), "songs": s["songs"], "every": s["every"],
             "breaks": s["breaks"], "missed": s.get("missed", 0), "ends": s["ends_text"], "note": s.get("note", ""),
             "track": s.get("track", ""),
-            "break": ({"id": b["id"], "text": b["text"], "url": f"/voice/clip/{b['token']}.{b['ext']}"}
+            "break": ({"id": b["id"], "text": b["text"], "url": f"/voice/clip/{b['token']}.{b['ext']}",
+                       "speak": b.get("speak", False)}
                       if b and s["mode"] == "phone" and not b.get("done") else None)}
 
 
@@ -1046,8 +1083,11 @@ def _do_break(svc, s: dict, sp: Spotify, first: bool, upcoming: dict | None = No
     if s["mode"] == "phone" and clock() - s["listener_at"] > LISTENER_SECONDS:
         s["missed"] = s.get("missed", 0) + 1
         s["ready"] = None
+        s.pop("pending_said", None)
         return  # nobody has the Radio open on their phone: the music just carries on
     if s["mode"] == "speaker" and household.in_quiet_hours(svc.settings, now_dt):
+        s["ready"] = None
+        s.pop("pending_said", None)
         return
     text = (s.pop("ready", None) or {}).get("text") or _script_for(svc, s, first)
     if upcoming and upcoming.get("name"):
@@ -1067,17 +1107,24 @@ def _do_break(svc, s: dict, sp: Spotify, first: bool, upcoming: dict | None = No
             _resume(svc, s, sp)
             return
     s["state"] = "break"
-    s["break"] = {"id": clip["token"][:12], "text": text, "token": clip["token"], "ext": clip["ext"],
-                  "until": clock() + clip["seconds"] + (1.5 if s["mode"] == "speaker" else PHONE_GRACE)}
+    speak = s["mode"] == "phone" and cfg(svc)["phone_voice"] == "phone"
+    # The phone's own voice can be a little slower than this computer's: allow for it before carrying on anyway.
+    seconds = max(clip["seconds"], len(text.split()) / 2.2) if speak else clip["seconds"]
+    s["break"] = {"id": clip["token"][:12], "text": text, "token": clip["token"], "ext": clip["ext"], "speak": speak,
+                  "until": clock() + seconds + (1.5 if s["mode"] == "speaker" else PHONE_GRACE)}
     s["breaks"] += 1
+    s["said"] |= s.pop("pending_said", set())
 
 
 def _script_for(svc, s: dict, first: bool) -> str:
     show = s["show"]
-    parts = life_parts(svc, show, datetime.now(_tz(svc)), first)
-    news = news_for_break(svc, s["said"]) if "news" in show.get("parts", []) else []
+    # Only counts as said once the break is actually given (see _do_break): a skipped break loses nothing.
+    tmp = set(s["said"])
+    parts = life_parts(svc, show, datetime.now(_tz(svc)), first, tmp)
+    news = news_for_break(svc, tmp) if "news" in show.get("parts", []) else []
     for h in news:
-        s["said"].add(_norm(h["title"]))
+        tmp.add("news:" + h["title"])
+    s["pending_said"] = tmp - s["said"]
     return write_script(svc, show, parts, news, first, _AGENT["agent"])
 
 
@@ -1161,7 +1208,7 @@ def auto_tick(svc, now: datetime | None = None) -> list[str]:
     now = now or datetime.now(_tz(svc))
     started = []
     for show in shows(svc):
-        if not show.get("auto"):
+        if not show.get("auto") or show.get("start_on") == "car":
             continue
         try:
             at = start_time(svc, show, now.date())
@@ -1206,6 +1253,80 @@ def auto_tick(svc, now: datetime | None = None) -> list[str]:
     return started
 
 
+# ---------- the car ----------
+def car_token(svc, make: bool = False) -> str:
+    """The secret in the car link (an app on the phone calls it when Bluetooth connects to the car). It can only start
+    or stop the car's programme: nothing else in Life OS."""
+    raw = _jget(svc, CFG, {})
+    if make or not raw.get("car_token"):
+        if not make:
+            return ""
+        raw["car_token"] = secrets.token_urlsafe(24)
+        _jset(svc, CFG, raw)
+    return raw["car_token"]
+
+
+def car_token_ok(svc, token: str) -> bool:
+    real = _jget(svc, CFG, {}).get("car_token") or ""
+    return bool(real) and secrets.compare_digest(real.encode(), (token or "").encode())
+
+
+def car_show(svc, now: datetime | None = None) -> dict | None:
+    """The programme to play in the car now: of those set to start in the car (and whose Spotify is connected), the one
+    whose time today is nearest, within 3 hours; otherwise the first of them."""
+    now = now or datetime.now(_tz(svc))
+    cands = [s for s in shows(svc) if s.get("start_on") == "car" and connected(svc, s.get("person", ""))]
+    best, gap = None, None
+    for s in cands:
+        try:
+            t = start_time(svc, s, now.date())
+        except Exception:  # noqa: BLE001
+            t = None
+        if t is None:
+            continue
+        g = abs((now - t).total_seconds())
+        if g <= 3 * 3600 and (gap is None or g < gap):
+            best, gap = s, g
+    return best or (cands[0] if cands else None)
+
+
+def car_event(svc, event: str, now: datetime | None = None) -> dict:
+    """The phone connected to (or left) the car: start the car programme, or stop the one the car started."""
+    if event not in ("connected", "disconnected"):
+        raise RadioError("Say connected or disconnected.")
+    with _LOCK:
+        live = next((x for x in _SESSIONS.values() if not _over(x)), None)
+    if event == "disconnected":
+        if live and live.get("car"):
+            stop(svc, live["person"], pause=True)
+            return {"done": "stopped", "show": live["show"]["name"]}
+        return {"done": "nothing", "reason": "No car programme was playing."}
+    if live:
+        return {"done": "already", "show": live["show"]["name"]}
+    if clock() - float(_jget(svc, CFG, {}).get("car_at") or 0) < CAR_GAP:
+        return {"done": "nothing", "reason": "Started a moment ago."}
+    show = car_show(svc, now)
+    if not show:
+        return {"done": "nothing", "reason": "No programme is set to start in the car (or Spotify isn't connected)."}
+    raw = _jget(svc, CFG, {})
+    raw["car_at"] = clock()
+    _jset(svc, CFG, raw)
+    try:
+        view = start(svc, show.get("person", ""), show["id"], auto=True)
+    except RadioError as e:
+        if svc.notifier:
+            svc.notifier.push(f"{show['name']} couldn't start: {e}", title="Life OS Radio", priority=2)
+        return {"done": "failed", "show": show["name"], "reason": str(e)}
+    with _LOCK:
+        s = _SESSIONS.get(show.get("person", ""))
+        if s:
+            s["car"] = True
+    if svc.notifier:
+        svc.notifier.push(f"{show['name']} is on. Tap to open the Radio for the breaks between songs.",
+                          title="Life OS Radio", priority=2, actions=_open_link(svc))
+    return {"done": "started", "show": show["name"], "now": view}
+
+
 def overview(svc, person: str, base_url: str = "") -> dict:
     from . import voice
     c = cfg(svc)
@@ -1216,4 +1337,5 @@ def overview(svc, person: str, base_url: str = "") -> dict:
             "people": [{"id": p, "name": _name(svc, p)} for p in _adults(svc)],
             "me": person, "redirect": redirect_for(base_url) if base_url else "",
             "speaker": voice.cast_cfg(svc).get("name", ""),
-            "now": now_view(svc, person), "demo": bool(svc.settings.demo)}
+            "now": now_view(svc, person), "demo": bool(svc.settings.demo), "car_token": car_token(svc),
+            "public_url": (svc.settings.public_url or "").rstrip("/")}

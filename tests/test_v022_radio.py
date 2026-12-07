@@ -149,7 +149,7 @@ def test_headlines_on_your_topics_come_first(svc):
     titles = [h["title"] for h in radio.headlines(svc)]
     assert titles[:2] == ["Milton Keynes station to get new platform", "NHS waiting lists fall"]
     assert "Budget: what it means for you" in titles
-    said = {radio._norm(titles[0])}
+    said = {"news:" + titles[0]}
     assert [h["title"] for h in radio.news_for_break(svc, said)][0] == "NHS waiting lists fall"
 
 
@@ -480,3 +480,106 @@ def test_a_late_spotify_still_starts_the_commute(svc, monkeypatch):
     assert radio.auto_tick(svc, t + timedelta(minutes=2)) == ["breakfast"]
     assert pushed[-1][1]["actions"][0]["url"].endswith("/app/#today?radio=1")
     assert radio.auto_tick(svc, t + timedelta(minutes=3)) == [] and len(tries) == 3
+
+
+def test_the_car_starts_and_stops_its_programme(svc, monkeypatch):
+    ready(svc)
+    connect(svc)
+    pushed = []
+    monkeypatch.setattr(svc.notifier, "push", lambda msg, **kw: pushed.append((msg, kw)), raising=False)
+    workhours.save(svc, "me", {"mon": [["08:00", "16:30"]]})
+    radio.save_show(svc, {**radio.find_show(svc, "commute"), "start_on": "car", "before": 30})
+    radio.save_show(svc, {**radio.find_show(svc, "home"), "start_on": "car", "before": 30})
+    started = []
+
+    def start(svc, person, sid, sp=None, auto=False):
+        started.append(sid)
+        radio._SESSIONS[person] = {"show": radio.find_show(svc, sid), "person": person, "state": "playing",
+                                   "device_id": "ph"}
+        return {"show": sid}
+    monkeypatch.setattr(radio, "start", start)
+    stopped = []
+    monkeypatch.setattr(radio, "stop", lambda svc, person, pause=True, sp=None: stopped.append((person, pause))
+                        or radio._SESSIONS[person].update(state="ended") or True)
+    morning = datetime(2026, 12, 7, 7, 34, tzinfo=TZ)  # a Monday
+    assert radio.car_show(svc, morning)["id"] == "commute"
+    assert radio.car_show(svc, datetime(2026, 12, 7, 16, 40, tzinfo=TZ))["id"] == "home"
+    assert radio.auto_tick(svc, datetime(2026, 12, 7, 7, 30, tzinfo=TZ)) == []  # car programmes never start by time
+    assert radio.car_event(svc, "connected", morning)["done"] == "started" and started == ["commute"]
+    assert pushed[-1][1]["actions"][0]["url"].endswith("#today?radio=1")
+    assert radio.car_event(svc, "connected", morning)["done"] == "already"
+    assert radio.car_event(svc, "disconnected")["done"] == "stopped" and stopped == [("me", True)]
+    assert radio.car_event(svc, "connected", morning)["done"] == "nothing"  # Bluetooth blips straight back: ignored
+    with pytest.raises(radio.RadioError):
+        radio.car_event(svc, "explode")
+
+
+def test_car_link_routes_need_the_secret(svc):
+    ready(svc)
+    c = client_for(svc)
+    assert c.post("/radio/car/whatever?event=connected").status_code == 404  # no link made yet
+    token = c.post("/api/radio/car-link").json()["token"]
+    assert len(token) > 20 and c.get("/api/radio").json()["car_token"] == token
+    assert "car_token" not in c.get("/api/radio").json()["settings"]
+    assert c.post(f"/radio/car/{token}x?event=connected").status_code == 404
+    r = c.post(f"/radio/car/{token}?event=connected")
+    assert r.status_code == 200 and r.json()["done"] == "nothing"  # no programme starts in the car yet
+    assert c.post(f"/radio/car/{token}?event=sideways").status_code == 400
+    new = c.post("/api/radio/car-link").json()["token"]
+    assert new != token and c.post(f"/radio/car/{token}?event=connected").status_code == 404
+
+
+def test_phone_breaks_use_the_phones_own_voice_unless_changed(svc, monkeypatch):
+    ready(svc)
+    connect(svc)
+    patch_audio(monkeypatch, [])
+    t = [1000.0]
+    monkeypatch.setattr(radio, "clock", lambda: t[0])
+    show = radio.save_show(svc, {"name": "Drive", "days": ["mon"], "device": "phone", "every": 1, "parts": ["time"],
+                                 "intro": False})
+    radio.start(svc, "me", show["id"], sp=(sp := FakeSpotify()))
+    radio.break_now(svc, "me", sp=sp)
+    assert radio.now_view(svc, "me")["break"]["speak"] is True
+    radio.save_settings(svc, {"phone_voice": "computer"})
+    radio._SESSIONS.clear()
+    radio.start(svc, "me", show["id"], sp=(sp := FakeSpotify()))
+    radio.break_now(svc, "me", sp=sp)
+    assert radio.now_view(svc, "me")["break"]["speak"] is False
+    with pytest.raises(radio.RadioError):
+        radio.save_settings(svc, {"phone_voice": "robot"})
+
+
+def test_nothing_is_said_twice_in_one_journey(svc, monkeypatch):
+    ready(svc)
+    feed = b"""<rss><channel>
+<item><title>Milton Keynes station to get new platform</title></item>
+<item><title>New platform planned for Milton Keynes station</title></item>
+<item><title>NHS waiting lists fall</title></item>
+<item><title>Storm warning for the weekend</title></item>
+<item><title>Budget: what it means for you</title></item>
+</channel></rss>"""
+    radio._FEEDS["https://feeds.example.com/rss"] = (radio.clock(), radio.parse_feed(feed))
+    radio.save_settings(svc, {"news_count": 2})
+    said: set = set()
+    first = radio.news_for_break(svc, said)
+    assert [h["title"] for h in first] == ["Milton Keynes station to get new platform", "NHS waiting lists fall"]
+    said |= {"news:" + h["title"] for h in first}
+    second = [h["title"] for h in radio.news_for_break(svc, said)]
+    assert "New platform planned for Milton Keynes station" not in second and "NHS waiting lists fall" not in second
+    assert len(second) == 2
+    # the diary: each item once
+    now = datetime.now(TZ).replace(hour=7, minute=0, second=0, microsecond=0)
+    soon = (now + timedelta(minutes=30)).isoformat()
+
+    class G:
+        def events_all(self, days=1):
+            return [{"start": soon, "summary": "Dentist", "who": []}]
+
+        def display_name(self, p):
+            return p
+    svc.google = G()
+    show = {"person": "me", "parts": ["diary"]}
+    seen: set = set()
+    one = radio.life_parts(svc, show, now, True, seen)
+    two = radio.life_parts(svc, show, now, False, seen)
+    assert "Dentist" in one[0]["text"] and two == []

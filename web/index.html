@@ -82,7 +82,10 @@
       <h2 id="rs-title">Programme</h2>
       <input type="hidden" id="rs-id">
       <div class="field"><label for="rs-name">Programme name</label><input id="rs-name" type="text" maxlength="30" autocomplete="off" required></div>
-      <div class="check-row"><input type="checkbox" id="rs-auto"><label for="rs-auto">Start by itself at its time</label></div>
+      <div class="field"><label for="rs-start-on">How it starts by itself</label>
+        <select id="rs-start-on" aria-describedby="rs-start-on-hint"><option value="time">At its time</option><option value="car">When my phone connects to the car</option></select>
+        <p class="hint" id="rs-start-on-hint">"When my phone connects to the car" needs the car link (Settings, Radio). Its time below then only decides which programme plays.</p></div>
+      <div class="check-row" id="rs-auto-row"><input type="checkbox" id="rs-auto"><label for="rs-auto">Start by itself at its time</label></div>
       <div class="field"><label for="rs-mode">When it starts</label>
         <select id="rs-mode"><option value="time">At a set time</option><option value="work">Before my work hours (commute)</option><option value="work_end">When my work finishes (commute home)</option></select></div>
       <div class="field" id="rs-at-field"><label for="rs-at">Start time</label><input id="rs-at" type="time"></div>
@@ -1343,12 +1346,24 @@
           <div class="field"><label for="radio-topics">News topics you're interested in</label><input id="radio-topics" type="text" autocomplete="off" aria-describedby="radio-topics-hint"><p class="hint" id="radio-topics-hint">Separated by commas, most important first, for example: Milton Keynes, NHS, technology, Arsenal. Headlines on these come first; top stories fill the rest.</p></div>
           <div class="field"><label for="radio-feeds">News feeds (one per line: name | link)</label><textarea id="radio-feeds" rows="4" spellcheck="false" aria-describedby="radio-feeds-hint"></textarea><p class="hint" id="radio-feeds-hint">RSS feeds on the public internet. BBC feeds are set up already.</p></div>
           <div class="field"><label for="radio-count">Headlines in each break</label><input id="radio-count" type="number" min="1" max="5" inputmode="numeric"></div>
+          <div class="field"><label for="radio-phone-voice">Voice for breaks on a phone</label>
+            <select id="radio-phone-voice"><option value="phone">The phone's own voice (Google, more natural)</option><option value="computer">This computer's voice</option></select></div>
           <div class="check-row"><input type="checkbox" id="radio-presenter"><label for="radio-presenter">Let the assistant word the breaks like a presenter (uses a little of the daily assistant allowance)</label></div>
           <button type="submit" class="btn btn-primary btn-block">Save radio settings</button>
         </form>
         <p id="radio-connected" role="status" aria-live="polite"></p>
         <button type="button" class="btn btn-primary btn-block" id="radio-connect">Connect my Spotify</button>
         <button type="button" class="btn btn-secondary btn-block" id="radio-disconnect" hidden>Disconnect my Spotify</button>
+        <h3 id="radio-car-title">Start in the car</h3>
+        <p class="hint">A programme set to start "when my phone connects to the car" starts when your phone joins the car's Bluetooth, and stops when it leaves. An automation app on the phone (MacroDroid, free) calls these two links.</p>
+        <button type="button" class="btn btn-secondary btn-block" id="radio-car-make">Make the car links</button>
+        <div class="stack" id="radio-car-links" hidden>
+          <div class="field"><label for="radio-car-on">Link for "connected to the car"</label><input id="radio-car-on" type="text" readonly spellcheck="false"></div>
+          <button type="button" class="btn btn-secondary btn-block" id="radio-car-on-copy">Copy the connected link</button>
+          <div class="field"><label for="radio-car-off">Link for "disconnected from the car"</label><input id="radio-car-off" type="text" readonly spellcheck="false"></div>
+          <button type="button" class="btn btn-secondary btn-block" id="radio-car-off-copy">Copy the disconnected link</button>
+          <p class="hint">Keep these private: they can start and stop the radio. Pressing Make the car links again makes new ones and the old ones stop working.</p>
+        </div>
         <h3 id="radio-set-shows-title">Programmes</h3>
         <ul class="list" id="radio-set-shows" aria-labelledby="radio-set-shows-title"></ul>
         <button type="button" class="btn btn-secondary btn-block" id="radio-new-show">Add a programme</button>

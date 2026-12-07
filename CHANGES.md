@@ -1,5 +1,15 @@
 # What's new
 
+## 0.23.7
+**Radio: a better voice on the phone.** Breaks on a phone are now read by the phone's own voice (on a Pixel, Google's
+natural British voice) instead of this computer's. Settings, Radio, "Voice for breaks on a phone" switches back.
+**Radio: starts in the car.** A programme can start when your phone connects to the car's Bluetooth and stop when it
+leaves, instead of at a set time. Settings, Radio, **Make the car links**, then a free automation app on the phone
+(MacroDroid) calls one link when the phone connects to the car and the other when it disconnects. With several such
+programmes, the one whose time today is nearest plays (so Commute in the morning, Commute home after work).
+**Radio: nothing twice in one journey.** Each diary item and each news story is said once per programme, and two
+headlines about the same story (from different feeds) count as one.
+
 ## 0.23.6
 **Radio mornings.** When a programme starts by itself on your phone, the notification opens the Radio straight away
 (tap Play the breaks on this phone). If Spotify can't see your phone at the start time, you get one message and Life OS

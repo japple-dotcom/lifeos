@@ -46,6 +46,8 @@
 
   async function startListening() {
     listening = true;
+    // A tap here also lets the phone's voice speak later without another tap.
+    if (window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch { /* no voice */ } }
     const a = $("#radio-audio");
     a.src = SILENT;
     try { await a.play(); } catch { /* the first break may need a tap */ }
@@ -62,6 +64,33 @@
     }
   });
 
+  // The phone's own voice (Android's Google voice through the browser): British English, a Google voice if there is one.
+  function bestVoice() {
+    const all = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+    const gb = all.filter((v) => /^en[-_]GB/i.test(v.lang));
+    return gb.find((v) => /google/i.test(v.name) && !/network/i.test(v.name)) || gb.find((v) => /google/i.test(v.name))
+      || gb[0] || all.find((v) => /^en/i.test(v.lang)) || null;
+  }
+  if (window.speechSynthesis) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); }
+  function sayOnPhone(text, finished) {
+    // Sentence by sentence: long single utterances get cut off on some phones.
+    const parts = text.match(/[^.!?]+[.!?]*/g) || [text];
+    const voice = bestVoice();
+    let i = 0, over = false;
+    const end = (ok) => { if (!over) { over = true; clearTimeout(guard); finished(ok); } };
+    const guard = setTimeout(() => end(true), (text.split(/\s+/).length / 2.2 + 8) * 1000);
+    const next = () => {
+      if (i >= parts.length) return end(true);
+      const u = new SpeechSynthesisUtterance(parts[i++].trim());
+      if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = "en-GB";
+      u.rate = 1;
+      u.onend = next;
+      u.onerror = (e) => end(e.error === "interrupted" || e.error === "canceled");
+      speechSynthesis.speak(u);
+    };
+    speechSynthesis.cancel();
+    next();
+  }
   function playBreak(b) {
     if (played.has(b.id) || playingId === b.id) return;
     played.add(b.id);
@@ -74,10 +103,14 @@
       playingId = "";
       api("/api/radio/break-done", { method: "POST", body: { id: b.id } }).then((r) => showNow(r.now)).catch(() => {});
     };
-    a.onended = done;
-    a.onerror = done;
-    a.src = b.url;
-    a.play().catch(() => { toast("Tap Play the breaks on this phone to hear the radio breaks.", true); listening = false; done(); });
+    const clip = () => {
+      a.onended = done;
+      a.onerror = done;
+      a.src = b.url;
+      a.play().catch(() => { toast("Tap Play the breaks on this phone to hear the radio breaks.", true); listening = false; done(); });
+    };
+    if (b.speak && window.speechSynthesis) sayOnPhone(b.text, (ok) => (ok ? done() : clip()));
+    else clip();
   }
 
   function drawShows(ul, shows, withEdit) {
@@ -86,7 +119,7 @@
       const when = s.mode === "work" ? `${s.before} minutes before work${per}` : s.mode === "work_end" ? "when work finishes"
         : `${s.days.map((d) => DAY_SHORT[d]).join(", ")} at ${s.at}`;
       const meta = `${when}, ${s.length} minutes, ${s.device === "speaker" ? "on the speaker" : s.device === "phone" ? "on the phone" : `on ${s.device_name}`}` +
-        `, ${s.person_name}'s Spotify. ${s.auto ? (s.next ? `Starts by itself ${s.next}.` : "Starts by itself.") : "Starts when you press Play."}`;
+        `, ${s.person_name}'s Spotify. ${s.start_on === "car" ? "Starts when your phone connects to the car." : s.auto ? (s.next ? `Starts by itself ${s.next}.` : "Starts by itself.") : "Starts when you press Play."}`;
       return el("li", { class: "stack" },
         el("p", {}, el("strong", { text: s.name })),
         el("p", { class: "meta", text: meta }),
@@ -142,6 +175,8 @@
     $("#radio-feeds").value = (c.feeds || []).map((f) => `${f.name} | ${f.url}`).join("\n");
     $("#radio-count").value = c.news_count;
     $("#radio-presenter").checked = !!c.presenter;
+    $("#radio-phone-voice").value = c.phone_voice || "phone";
+    showCarLinks(r.car_token);
     $("#radio-redirect").value = r.redirect;
     const mine = r.connected[r.me];
     const others = r.people.filter((p) => p.id !== r.me).map((p) => `${p.name}: ${r.connected[p.id] ? "connected" : "not connected yet"}`);
@@ -164,11 +199,31 @@
     busy(ev.submitter, async () => {
       await api("/api/radio/settings", { method: "POST", body: {
         client_id: $("#radio-client").value.trim(), topics: $("#radio-topics").value, feeds,
-        news_count: Number($("#radio-count").value) || 3, presenter: $("#radio-presenter").checked } });
+        news_count: Number($("#radio-count").value) || 3, presenter: $("#radio-presenter").checked,
+        phone_voice: $("#radio-phone-voice").value } });
       toast("Radio settings saved");
       loadSettings();
     });
   });
+  function showCarLinks(token) {
+    $("#radio-car-links").hidden = !token;
+    $("#radio-car-make").textContent = token ? "Make new car links" : "Make the car links";
+    if (!token) return;
+    const base = (info && info.public_url) || location.origin;
+    $("#radio-car-on").value = `${base}/radio/car/${token}?event=connected`;
+    $("#radio-car-off").value = `${base}/radio/car/${token}?event=disconnected`;
+  }
+  $("#radio-car-make").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    const r = await api("/api/radio/car-link", { method: "POST" });
+    showCarLinks(r.token);
+    toast("Car links made");
+  }));
+  for (const [btn, box] of [["#radio-car-on-copy", "#radio-car-on"], ["#radio-car-off-copy", "#radio-car-off"]]) {
+    $(btn).addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText($(box).value); toast("Copied"); }
+      catch { $(box).select(); toast("Select the link and copy it", true); }
+    });
+  }
   $("#radio-connect").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
     const r = await api("/api/radio/spotify/connect", { method: "POST" });
     window.location.href = r.url;
@@ -188,7 +243,9 @@
     $("#rs-before-field").hidden = mode !== "work";
     $("#rs-commute-field").hidden = !work;
     $("#rs-fit-row").hidden = !work;
+    $("#rs-auto-row").hidden = $("#rs-start-on").value === "car";
   }
+  $("#rs-start-on").addEventListener("change", syncMode);
   $("#rs-mode").addEventListener("change", syncMode);
   function editShow(s, opener) {
     editing = s;
@@ -200,6 +257,7 @@
     $("#rs-id").value = s.id;
     $("#rs-name").value = s.name;
     $("#rs-auto").checked = !!s.auto;
+    $("#rs-start-on").value = s.start_on || "time";
     $("#rs-mode").value = s.mode;
     $("#rs-at").value = s.at;
     $("#rs-before").value = s.before;
@@ -270,7 +328,8 @@
   $("#radio-new-show").addEventListener("click", (ev) => { if (info) editShow(null, ev.currentTarget); });
   function formShow() {
     return {
-      id: $("#rs-id").value, name: $("#rs-name").value.trim(), auto: $("#rs-auto").checked, mode: $("#rs-mode").value,
+      id: $("#rs-id").value, name: $("#rs-name").value.trim(), auto: $("#rs-auto").checked || $("#rs-start-on").value === "car",
+      start_on: $("#rs-start-on").value, mode: $("#rs-mode").value,
       at: $("#rs-at").value, before: Number($("#rs-before").value) || 0, length: Number($("#rs-length").value) || 45,
       days: [...$("#rs-days").querySelectorAll("input:checked")].map((i) => i.value),
       person: $("#rs-person").value, device: $("#rs-device").value, device_name: $("#rs-device-name").value.trim(),
