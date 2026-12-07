@@ -6,13 +6,14 @@
 /api/move/status      grown-up: is a move waiting, has Life OS moved
 /api/move/undo        this computer only (localonly.is_local): use this computer again
 /moved                this computer only, after a move: what happened, and the button to use it again
+/api/search           grown-up: the household's own things matching some words, and where each one lives (search.py)
 """
 from __future__ import annotations
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from . import move
+from . import move, search
 from .localonly import is_local
 
 
@@ -27,6 +28,10 @@ def _restart():
 
 def add_routes(app: FastAPI, svc, agent, deps) -> None:
     current_person = deps.current_person
+
+    @app.get("/api/search")
+    def api_search(q: str = "", person: str = Depends(current_person)):
+        return search.find(svc, q)
 
     @app.post("/api/move/start")
     def api_move_start(person: str = Depends(current_person)):

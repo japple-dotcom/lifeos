@@ -26,7 +26,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt ruff
       - run: ruff check .
-      - run: python -m pytest -q tests/test_lifeos.py tests/test_app_packaging.py tests/test_v019_features.py tests/test_v020_features.py tests/test_v020_cast.py tests/test_v020_workhours.py tests/test_v021_features.py tests/test_v023_cloudflare.py tests/test_v024_move.py
+      - run: python -m pytest -q tests/test_lifeos.py tests/test_app_packaging.py tests/test_v019_features.py tests/test_v020_features.py tests/test_v020_cast.py tests/test_v020_workhours.py tests/test_v021_features.py tests/test_v023_cloudflare.py tests/test_v024_move.py tests/test_v024_search.py
       - name: Cloudflare front door tests
         run: node --test cloudflare/test/*.test.mjs
 

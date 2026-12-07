@@ -503,3 +503,20 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 650; min-
 #phone-signin-qr svg { border-radius: 8px; max-width: 100%; height: auto; }
 #phone-signin-link { display: block; overflow-wrap: anywhere; font-size: 0.85rem; padding: 0.4rem 0.5rem;
   border: 1px solid var(--border); border-radius: 6px; user-select: all; }
+
+/* v0.24 search: a button in the top bar on every screen, and its dialog */
+.topbar { flex-wrap: wrap; row-gap: 0.4rem; }
+.brand, .ai-badge { white-space: nowrap; }
+.topbar-end { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.4rem 0.6rem;
+  min-width: 0; margin-left: auto; }
+.topbar-search { min-height: 3rem; padding: 0.35rem 0.85rem; border-radius: 999px; font-size: 0.95rem; }
+.topbar-search svg { width: 1.2rem; height: 1.2rem; }
+.search-sheet { margin-top: 0.5rem; margin-bottom: auto; }
+.search-results h3 { font-size: 0.95rem; margin: 0.4rem 0 0.4rem; color: var(--muted); }
+.search-results .list > li { padding: 0; }
+.search-hit { display: block; width: 100%; min-height: var(--tap); padding: 0.7rem 1rem; text-align: left; font: inherit;
+  color: var(--text); background: none; border: 0; border-radius: var(--radius); cursor: pointer; text-decoration: none; }
+.search-hit strong { display: block; font-weight: 650; color: var(--accent); }
+.search-hit .meta { display: block; }
+.search-hit:hover strong { text-decoration: underline; }
+.search-found { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 6px; }

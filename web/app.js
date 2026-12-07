@@ -270,6 +270,9 @@
     if (view === "tasks" && sub) { state.focusTodo = decodeURIComponent(sub); state.sec = "todo"; }
     const q = new URLSearchParams(query || "");
     if (view === "tasks" && q.get("sec")) state.sec = q.get("sec");
+    if (view === "tasks" && q.get("list")) {  // a list item found by Search: open that list
+      state.currentList = q.get("list"); state.listOwner = q.get("owner") === "mine" ? "mine" : "shared";
+    }
     if (view !== "tasks") setShopMode(false);
     show(view);
     if (query && view === "settings") handleGoogleReturn(new URLSearchParams(query));

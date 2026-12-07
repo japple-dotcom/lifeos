@@ -202,6 +202,12 @@ lifeos/                 the service
                         (127.0.0.1:8800, /health X-LifeOS-Waiting, POST /api/move/pull fetches LIFEOS_MOVE_SOURCE https
                         only); scripts/install-server.sh = Ubuntu/Oracle installer (lifeos user, /opt/lifeos venv,
                         /var/lib/lifeos/home, systemd, cloudflared). Runbook and revert points: docs/server.md
+  search.py             v0.24 GET /api/search (grown-ups only, never to the AI): to-dos, shared lists, renewals, dinners,
+                        projects, bills, manual, documents, boxes (by contents), freezer, contents, profiles, contacts,
+                        home details; every word must match (Wi-Fi = wifi); each part isolated. web/search.js = the top
+                        bar Search button + dialog (Ctrl/Cmd+K): finds screens, h2[id] parts, details[id] sections and
+                        quick actions from the page itself, then jumps (route, switches To-do section, opens details,
+                        focuses). #tasks?sec=lists&list=<name> opens a list
   dates.py              fmt(): "%-d" -> "%#d" on Windows; use strftime(_dfmt("...")) for day numbers
   cast.py               Google speakers with no Home Assistant: mDNS discovery (_googlecast._tcp, stdlib) and Cast v2
                         (TLS :8009, hand-encoded protobuf, Default Media Receiver LAUNCH + LOAD). play() a clip URL

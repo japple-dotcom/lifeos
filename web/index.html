@@ -200,9 +200,28 @@
     </div>
   </dialog>
 
+  <dialog id="search-dialog" class="sheet search-sheet" aria-labelledby="search-title">
+    <div class="stack">
+      <h2 id="search-title">Search Life OS</h2>
+      <form id="search-form" role="search" aria-label="Life OS" novalidate>
+        <div class="field">
+          <label for="search-q">What are you looking for?</label>
+          <p class="hint" id="search-hint">Screens, settings and your own things: to-dos, shopping, renewals, dinners, documents, boxes, the freezer and more.</p>
+          <input id="search-q" type="search" autocomplete="off" enterkeyhint="search" aria-describedby="search-hint" aria-controls="search-results" placeholder="For example: passport, bins, Wi-Fi">
+        </div>
+      </form>
+      <p id="search-status" class="meta" role="status" aria-live="polite"></p>
+      <div id="search-results" class="stack search-results"></div>
+      <button type="button" class="btn btn-secondary btn-block" data-close>Close search</button>
+    </div>
+  </dialog>
+
   <header class="topbar" id="topbar" hidden>
     <span class="brand"><svg aria-hidden="true" viewBox="0 0 24 24" class="brand-mark"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="m9 14.5 2.2 2.2L15.5 12"/></svg>Life OS</span>
-    <span class="ai-badge" id="ai-badge"></span>
+    <span class="topbar-end">
+      <button type="button" class="btn btn-icon topbar-search" id="search-open" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search</span></button>
+      <span class="ai-badge" id="ai-badge"></span>
+    </span>
   </header>
 
   <p id="outbox-banner" class="outbox-banner" role="status" hidden></p>
@@ -1509,5 +1528,6 @@
   <script src="qrdraw.js" defer></script>
   <script src="next.js" defer></script>
   <script src="radio.js" defer></script>
+  <script src="search.js" defer></script>
 </body>
 </html>

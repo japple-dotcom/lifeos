@@ -9,6 +9,10 @@ twice. To go back, open Life OS on this computer and press **Use this computer a
 The move only works through your own Cloudflare address, with a one-off code that runs out after an hour or three
 uses. The backup passphrase never travels: set the server's own backups in Settings, Backups.
 Setting up the server: `scripts/install-server.sh` (see `docs/server.md`).
+**Search.** A Search button at the top of every screen (or Ctrl+K on a computer) finds screens, settings and your own
+things: to-dos, shopping and other lists, renewals, dinners, bills, the home manual, where documents are kept, what's
+in each box, the freezer, the contents list, people and presents, trades and home details. Tap a result and Life OS
+opens that screen at that part, with that section open. Searches stay in Life OS: nothing goes to the assistant.
 
 ## 0.23.8
 **Fixed: the radio stopping after a break in the car.** When the car (or headphones) had already restarted the music

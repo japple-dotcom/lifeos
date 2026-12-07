@@ -304,7 +304,7 @@ def test_everyday_shortcuts(base_url, browser):
     assert "Clear the gutters" in job.inner_text()
     assert page.evaluate("document.activeElement.classList.contains('highlight')")  # focus moved to it
     # Search narrows the list
-    page.get_by_label("Search").fill("gutters winter")  # every word must match
+    page.get_by_label("Search", exact=True).fill("gutters winter")  # every word must match
     page.locator("#todo-count").filter(has_text="Showing 1 of").wait_for()
     item = page.locator("#todo-groups li.todo").filter(has_text="Clear the gutters")
     # Snooze to tomorrow
@@ -320,7 +320,7 @@ def test_everyday_shortcuts(base_url, browser):
     edit.get_by_label("Importance").select_option("2")
     edit.get_by_role("button", name="Save").click()
     page.locator("#toast").filter(has_text="Saved: Clear the front gutters").wait_for()
-    page.get_by_label("Search").fill("front gutters")
+    page.get_by_label("Search", exact=True).fill("front gutters")
     # Tick, then Undo: nothing is completed in Google
     item = page.locator("#todo-groups li.todo").filter(has_text="Clear the front gutters")
     item.get_by_role("button", name="Mark done: Clear the front gutters").click()
@@ -330,7 +330,7 @@ def test_everyday_shortcuts(base_url, browser):
     page.wait_for_timeout(500)
     assert any(t["title"] == "Clear the front gutters" for t in svc.google.get().list_tasks("Home maintenance"))
     # Plan my week
-    page.get_by_label("Search").fill("")
+    page.get_by_label("Search", exact=True).fill("")
     page.get_by_role("button", name="Plan my week").click()
     plan = page.locator("#plan-dialog")
     plan.locator(".plan-item").first.wait_for()
@@ -1101,4 +1101,44 @@ def test_v022_radio_settings_and_programmes(base_url, browser):
     page.locator("#radio-dialog[open]").wait_for()
     assert page.url.endswith("#today")
     assert not errors, errors
+    ctx.close()
+
+
+def test_v024_search_opens_screens_settings_and_the_households_things(base_url, browser):
+    """v0.24 on a phone: the Search button in the top bar finds a setting, a document and a box, and each result
+    opens the right screen with the focus on the right part (Ctrl+K opens it too)."""
+    url, svc = base_url
+    ctx, page = _phone(browser)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _sign_in(page, url)
+
+    def search(q):
+        page.get_by_role("button", name="Search", exact=True).click()
+        box = page.get_by_label("What are you looking for?")
+        box.fill(q)
+        page.locator("#search-status").filter(has_text="found").wait_for()
+
+    search("backups")
+    page.locator("#search-results").get_by_role("button", name=re.compile(r"^Backups")).click()
+    page.wait_for_function("document.activeElement && document.activeElement.id === 'backups-title'")
+    assert page.url.endswith("#settings")
+
+    search("leo passport")
+    docs = page.get_by_role("region", name="Documents")
+    docs.get_by_role("button", name=re.compile(r"^Leo's passport")).click()
+    page.wait_for_function("document.activeElement && document.activeElement.id === 'docs-title'")
+    assert page.url.endswith("#home") and page.locator("#docs-block").is_visible()
+
+    search("move server")  # a section inside Settings opens itself
+    page.locator("#search-results").get_by_role("button", name=re.compile(r"^Move Life OS to a server")).click()
+    page.wait_for_function("document.activeElement && document.activeElement.closest('#move-server')")
+    assert page.locator("#move-server").get_attribute("open") is not None
+
+    page.keyboard.press("Control+k")
+    assert page.locator("#search-dialog").is_visible()
+    page.get_by_label("What are you looking for?").fill("christmas lights")
+    page.get_by_role("region", name="Boxes").get_by_role("button", name=re.compile(r"^Christmas decorations")).click()
+    page.wait_for_url(re.compile(r"/app/box\.html\?id="))
+    assert not errors
     ctx.close()
