@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Life OS on an always-on server (v0.24): Oracle Cloud's free Ampere server, or any Ubuntu/Debian machine.
+# Life OS on an always-on server (v0.24): Google Cloud's free e2-micro, Oracle's free Ampere, or any Ubuntu/Debian machine.
 #
 # Pasted into Oracle's "Initialization script" box when the server is made (it runs as root on first boot), or run
 # by hand with sudo. It needs nothing from you afterwards:
@@ -44,6 +44,11 @@ exec > >(tee -a /var/log/lifeos-install.log) 2>&1
 say "Life OS server set-up, $(date)"
 
 say "1/4  Clock, Python and the lifeos user"
+# Small servers (Google's free e2-micro has 1 GB): a 1 GB swap file so installing packages never runs out of memory
+if [[ ! -f /swapfile ]] && (( $(awk '/MemTotal/ {print $2}' /proc/meminfo) < 2000000 )); then
+  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile \
+    && echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
 timedatectl set-timezone Europe/London 2>/dev/null || ln -sf /usr/share/zoneinfo/Europe/London /etc/localtime
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
