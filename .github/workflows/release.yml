@@ -192,8 +192,8 @@ jobs:
           print(",".join(k for k, f in APP_FILES.items() if os.path.exists(os.path.join("apps", f))))
           PY
           )
+          # Built once: latest.json records this exact file's SHA-256 (a second build would differ and fail every update)
           python packaging/make_update.py --out apps --feed "https://github.com/${{ github.repository }}/releases/download/$TAG" --apps "$KEYS"
-          python packaging/make_update.py --out apps > /dev/null
           ls -la apps
       - name: Publish
         if: env.SKIP != '1'

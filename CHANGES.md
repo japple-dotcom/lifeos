@@ -1,5 +1,9 @@
 # What's new
 
+## 0.24.1
+Fixes "The download didn't match the update feed" when installing 0.24.0 from Settings: the release now builds the
+update file once, so the feed's check always matches. Same features as 0.24.0 (Search, and moving to a server).
+
 ## 0.24.0
 **Ready to move Life OS to an always-on server.** Settings, Updates and this computer, **Move Life OS to a server**
 copies everything (to-dos, settings, Google and Spotify sign-ins, files) to a server that's waiting for it, in one
