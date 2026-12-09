@@ -60,9 +60,10 @@ def test_work_hours_are_busy_for_free_times_and_who_is_in(svc):
     workhours.save(svc, "me", WEEK)
     slots = scheduling.free_slots(svc, 120, 20, people=["Joe"], one_per_day=False, horizon_days=14)
     assert slots
+    holidays = workhours.bank_holidays(svc)  # WEEK has bank holidays off: those weekdays are free (Christmas, say)
     for s in slots:
         d = datetime.fromisoformat(s["start"]).date()
-        if d.weekday() < 5:
+        if d.weekday() < 5 and d.isoformat() not in holidays:
             assert not within(s, d, "06:30", "17:30", tz), s  # a 2-hour visit can't overlap 08:30-17:30
     # Sue is in while Joe's at work, so a weekday visit still works for the household, and she's the one home.
     wed = next_weekday(today(svc), 2)
