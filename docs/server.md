@@ -9,8 +9,8 @@ sign-up failed, so the Oracle steps below are kept only as an alternative. The G
 Serial port 1 in the console shows the install log (`== n/4` lines).
 **Keep billing off the "LifeOS" project (gen-lang-client-0330644020):** it holds the Gemini API key and the Google sign-in
 client, and linking a billing account moves Gemini off its free tier (every call then fails with 402 "prepayment credits
-are depleted"). That's why the server has its own project. The server's disk was copied across as image
-`lifeos-server-move`; the same tunnel token came with it.
+are depleted"). That's why the server has its own project. On 9 Dec the server's disk was copied across (image `lifeos-server-move`,
+same tunnel token), then the old VM, image and snapshot were deleted and billing taken off LifeOS: Gemini is free tier again.
 
 So Life OS keeps working when the Mac is off. The server runs all of Life OS; the phones keep the same address
 (`https://lifeos.joes-house.workers.dev`) and stay signed in. Free: Oracle Cloud's Always Free Ampere server in
