@@ -1,5 +1,10 @@
 # What's new
 
+## 0.24.2
+Check everything no longer shows a red "Add this exact redirect URI" when the address is already in Google Cloud. Life
+OS only has the copy of the Google client file made when it was downloaded, so it can't see addresses added later:
+it's now a reminder to check, not a failure.
+
 ## 0.24.1
 Fixes "The download didn't match the update feed" when installing 0.24.0 from Settings: the release now builds the
 update file once, so the feed's check always matches. Same features as 0.24.0 (Search, and moving to a server).

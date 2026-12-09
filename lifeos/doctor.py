@@ -64,8 +64,11 @@ def check_google(svc) -> list[tuple[str, str]]:
             if not web:
                 out.append((FAIL, "The Google OAuth client is not a 'Web application' type. Create one of that type."))
             elif f"{s.public_url}/auth/google/callback" not in web.get("redirect_uris", []):
-                out.append((FAIL, f"Add this exact redirect URI to the Google OAuth client: "
-                                  f"{s.public_url}/auth/google/callback"))
+                # The client file is a copy taken when it was downloaded: an address added in Google Cloud later
+                # isn't in it, so this can't be a failure (Life OS sends its own redirect address when signing in).
+                out.append((WARN, f"Check that Google Cloud lists this redirect URI for the Google sign-in client: "
+                                  f"{s.public_url}/auth/google/callback (Life OS's copy of the client file is older "
+                                  f"than that, so it can't tell). If Connect works, it's there."))
             else:
                 out.append((OK, "Google sign-in client is set up correctly"))
         except Exception as e:

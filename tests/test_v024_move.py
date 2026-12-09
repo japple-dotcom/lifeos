@@ -199,3 +199,19 @@ def test_the_waiting_server_only_says_it_is_waiting(tmp_path, monkeypatch):
         assert not t.is_alive()  # it stops so the service can start Life OS
     finally:
         srv.server_close()
+
+
+def test_old_client_file_without_the_new_address_is_a_warning_not_a_failure(svc, tmp_path):
+    """The downloaded client file is a copy: an address added in Google Cloud later isn't in it (Joe's was there)."""
+    import json
+    from dataclasses import replace
+
+    from lifeos import doctor
+    f = tmp_path / "client.json"
+    f.write_text(json.dumps({"web": {"client_id": "x", "client_secret": "y",
+                                     "redirect_uris": ["http://localhost:8800/auth/google/callback"]}}))
+    svc.settings = replace(svc.settings, google_client_secret_file=str(f), public_url="https://lifeos.example.dev")
+    svc.google = None
+    out = doctor.check_google(svc)
+    assert out[0][0] == doctor.WARN and "https://lifeos.example.dev/auth/google/callback" in out[0][1]
+    assert all(level != doctor.FAIL for level, _ in out)
