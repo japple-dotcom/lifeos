@@ -1,12 +1,16 @@
 # Life OS on an always-on server (v0.24)
 
-**Live since 8 Dec 2026:** Google Cloud free tier, project `gen-lang-client-0330644020` ("LifeOS"), instance
+**Live since 8 Dec 2026:** Google Cloud free tier, project `life-os-server` ("Life OS server", moved there on 9 Dec), instance
 `lifeos-server` (e2-micro, us-east1-c, Debian 13, 30 GB standard disk, daily snapshot schedule, deletion protection),
 installed by the startup script below. Cloudflare tunnel `lifeos-server` (a41f917e-3c49-4bdc-b5b1-567630e07428), Workers
 VPC service `lifeos-server` (01a257d0-42cc-7721-a2a5-003c998b3c30), Worker binding `SERVER` next to `MAC`. Oracle's
 sign-up failed, so the Oracle steps below are kept only as an alternative. The Google billing account started as a
 90-day free trial: it must be upgraded to a full account (still free within the free tier) or Google deletes the server.
 Serial port 1 in the console shows the install log (`== n/4` lines).
+**Keep billing off the "LifeOS" project (gen-lang-client-0330644020):** it holds the Gemini API key and the Google sign-in
+client, and linking a billing account moves Gemini off its free tier (every call then fails with 402 "prepayment credits
+are depleted"). That's why the server has its own project. The server's disk was copied across as image
+`lifeos-server-move`; the same tunnel token came with it.
 
 So Life OS keeps working when the Mac is off. The server runs all of Life OS; the phones keep the same address
 (`https://lifeos.joes-house.workers.dev`) and stay signed in. Free: Oracle Cloud's Always Free Ampere server in

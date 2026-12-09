@@ -265,7 +265,8 @@ v0.24: the Worker also takes a `SERVER` binding (an always-on server's tunnel) a
 OS; routes `/_server/move/pull`, `/_mac/move/bundle|done` carry the move (docs/server.md). Deployed version
 cab6c169-38d8-4c3f-ac80-974bca2a589e (MAC only); the one before the move routes is 27d5d81b-ddf4-47a9-8663-0c8865f52af9.
 Life OS must never run in two places: a moved Mac stays off duty until someone presses Use this computer again on it.
-Since 8 Dec 2026 Life OS runs on Google Cloud (free e2-micro `lifeos-server`, us-east1-c, project gen-lang-client-0330644020)
+Since 8 Dec 2026 Life OS runs on Google Cloud (free e2-micro `lifeos-server`, us-east1-c, project life-os-server; never put
+billing on the Gemini key's project gen-lang-client-0330644020: Gemini then needs prepaid credits)
 behind tunnel `lifeos-server` / VPC service 01a257d0-42cc-7721-a2a5-003c998b3c30 (binding SERVER); Joe's Mac is off duty
 (moved). Details and revert steps: docs/server.md.
 
