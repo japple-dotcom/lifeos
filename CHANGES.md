@@ -1,5 +1,11 @@
 # What's new
 
+## 0.24.3
+**Fixed: the radio not starting in the car.** Spotify only lists a phone once its app wakes up, which is often a little
+after the phone joins the car's Bluetooth, so the programme gave up at once. Now it keeps trying for 3 minutes.
+**The hello comes first.** A programme started by the car says its opening break (the time, your day) as soon as the
+Radio is open on your phone, instead of after the first few songs.
+
 ## 0.24.2
 Check everything no longer shows a red "Add this exact redirect URI" when the address is already in Google Cloud. Life
 OS only has the copy of the Google client file made when it was downloaded, so it can't see addresses added later:

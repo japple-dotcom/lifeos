@@ -59,6 +59,8 @@ DEFAULT_FEEDS = [
 DEFAULTS = {"client_id": "", "topics": [], "feeds": DEFAULT_FEEDS, "news_count": 3, "presenter": False,
             "phone_voice": "phone"}
 CAR_GAP = 120  # seconds: a second "connected" this soon after one (Bluetooth reconnecting) is ignored
+CAR_WAIT = 180  # seconds a car start keeps trying while Spotify can't see the phone yet
+_CAR: dict = {"pending": None}
 DEFAULT_SHOWS = [
     {"id": "commute", "name": "Commute", "auto": True, "mode": "work", "before": 45, "at": "07:30",
      "days": ["mon", "tue", "wed", "thu", "fri"], "length": 45, "device": "phone", "device_name": "",
@@ -982,6 +984,8 @@ def start(svc, person: str, show_id: str, sp: Spotify | None = None, auto: bool 
             sp.shuffle(dev["id"], True)
         except SpotifyError as e:
             log.info("radio shuffle: %s", e)
+    if show.get("intro") and s["mode"] == "phone" and auto:
+        s["intro_due"] = True  # said as soon as the phone opens the Radio (see tick)
     if show.get("intro") and (s["mode"] == "speaker" or not auto):
         try:
             _do_break(svc, s, sp, first=True)
@@ -1160,6 +1164,16 @@ def tick(svc, s: dict, sp: Spotify | None = None) -> None:
         if b.get("done") or now >= b.get("until", 0):
             _resume(svc, s, sp)
         return
+    if s.get("intro_due") and now - s["listener_at"] <= LISTENER_SECONDS:
+        s["intro_due"] = False
+        s["mid_song"] = True
+        try:
+            _do_break(svc, s, sp, first=True)
+        except Exception as e:  # noqa: BLE001 - no opening words: the music carries on
+            log.warning("radio intro: %s", e)
+        if s["state"] != "break":
+            s["mid_song"] = False
+        return
     try:
         st = sp.state()
         s["fails"] = 0
@@ -1205,6 +1219,10 @@ def tick(svc, s: dict, sp: Spotify | None = None) -> None:
 
 
 def tick_all(svc) -> None:
+    try:
+        car_retry(svc)
+    except Exception as e:  # noqa: BLE001
+        log.warning("radio car retry: %s", e)
     with _LOCK:
         live = [s for s in _SESSIONS.values() if s["state"] != "ended"]
     for s in live:
@@ -1318,12 +1336,15 @@ def car_event(svc, event: str, now: datetime | None = None) -> dict:
     with _LOCK:
         live = next((x for x in _SESSIONS.values() if not _over(x)), None)
     if event == "disconnected":
+        _CAR["pending"] = None
         if live and live.get("car"):
             stop(svc, live["person"], pause=True)
             return {"done": "stopped", "show": live["show"]["name"]}
         return {"done": "nothing", "reason": "No car programme was playing."}
     if live:
         return {"done": "already", "show": live["show"]["name"]}
+    if _CAR["pending"]:
+        return {"done": "waiting", "show": _CAR["pending"]["name"]}
     if clock() - float(_jget(svc, CFG, {}).get("car_at") or 0) < CAR_GAP:
         return {"done": "nothing", "reason": "Started a moment ago."}
     show = car_show(svc, now)
@@ -1335,17 +1356,50 @@ def car_event(svc, event: str, now: datetime | None = None) -> dict:
     try:
         view = start(svc, show.get("person", ""), show["id"], auto=True)
     except RadioError as e:
+        if _not_seen(e):
+            # Spotify only lists the phone once its app wakes up, often a little after Bluetooth connects: keep trying.
+            _CAR["pending"] = {"id": show["id"], "name": show["name"], "person": show.get("person", ""),
+                               "until": clock() + CAR_WAIT, "next": clock() + 10, "error": str(e)}
+            return {"done": "waiting", "show": show["name"]}
         if svc.notifier:
             svc.notifier.push(f"{show['name']} couldn't start: {e}", title="Life OS Radio", priority=2)
         return {"done": "failed", "show": show["name"], "reason": str(e)}
+    _car_started(svc, show["name"], show.get("person", ""))
+    return {"done": "started", "show": show["name"], "now": view}
+
+
+def _not_seen(e: Exception) -> bool:
+    return "can't see" in str(e) or "can't find" in str(e)
+
+
+def _car_started(svc, name: str, person: str) -> None:
     with _LOCK:
-        s = _SESSIONS.get(show.get("person", ""))
+        s = _SESSIONS.get(person)
         if s:
             s["car"] = True
     if svc.notifier:
-        svc.notifier.push(f"{show['name']} is on. Tap to open the Radio for the breaks between songs.",
+        svc.notifier.push(f"{name} is on. Tap to open the Radio for the breaks between songs.",
                           title="Life OS Radio", priority=2, actions=_open_link(svc))
-    return {"done": "started", "show": show["name"], "now": view}
+
+
+def car_retry(svc) -> None:
+    """Every few seconds while a car start waits for Spotify to see the phone (see car_event)."""
+    p = _CAR["pending"]
+    if not p or clock() < p["next"]:
+        return
+    try:
+        start(svc, p["person"], p["id"], auto=True)
+    except RadioError as e:
+        p["error"] = str(e)
+        if _not_seen(e) and clock() < p["until"]:
+            p["next"] = clock() + 10
+            return
+        _CAR["pending"] = None
+        if svc.notifier:
+            svc.notifier.push(f"{p['name']} couldn't start: {e}", title="Life OS Radio", priority=2)
+        return
+    _CAR["pending"] = None
+    _car_started(svc, p["name"], p["person"])
 
 
 def overview(svc, person: str, base_url: str = "") -> dict:

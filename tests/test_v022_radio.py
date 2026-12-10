@@ -35,6 +35,7 @@ ATOM = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title
 def _clean():
     radio._SESSIONS.clear()
     radio._FEEDS.clear()
+    radio._CAR["pending"] = None
     radio.RETRY_WAIT = 0
     yield
     radio._SESSIONS.clear()
@@ -616,3 +617,66 @@ def test_spotify_already_playing_again_after_a_break_is_fine(svc, monkeypatch):
     b = radio.now_view(svc, "me", listening=True)["break"]
     view = radio.break_done(svc, "me", b["id"], sp=sp2)
     assert view["state"] == "playing" and "press play" in view["note"]
+
+
+def test_the_car_waits_for_spotify_to_see_the_phone(svc, monkeypatch):
+    ready(svc)
+    connect(svc)
+    pushed = []
+    monkeypatch.setattr(svc.notifier, "push", lambda msg, **kw: pushed.append(msg), raising=False)
+    radio.save_show(svc, {**radio.find_show(svc, "commute"), "start_on": "car"})
+    t = [5000.0]
+    monkeypatch.setattr(radio, "clock", lambda: t[0])
+    seen = {"phone": False}
+
+    def start(svc, person, sid, sp=None, auto=False):
+        if not seen["phone"]:
+            raise radio.RadioError("Spotify can't see your phone. Open the Spotify app on it.")
+        radio._SESSIONS[person] = {"show": radio.find_show(svc, sid), "person": person, "state": "playing"}
+        return {}
+    monkeypatch.setattr(radio, "start", start)
+    assert radio.car_event(svc, "connected")["done"] == "waiting" and pushed == []
+    assert radio.car_event(svc, "connected")["done"] == "waiting"
+    t[0] += 12
+    radio.car_retry(svc)
+    assert radio._CAR["pending"] and pushed == []
+    seen["phone"] = True
+    t[0] += 12
+    radio.car_retry(svc)
+    assert radio._CAR["pending"] is None and radio._SESSIONS["me"]["car"] and "is on" in pushed[-1]
+    # never seen within 3 minutes: one message, then it stops trying
+    radio._SESSIONS.clear()
+    seen["phone"] = False
+    t[0] += 1000
+    assert radio.car_event(svc, "connected")["done"] == "waiting"
+    t[0] += 200
+    radio.car_retry(svc)
+    assert radio._CAR["pending"] is None and "couldn't start" in pushed[-1]
+    # leaving the car cancels a wait
+    t[0] += 1000
+    radio.car_event(svc, "connected")
+    radio.car_event(svc, "disconnected")
+    assert radio._CAR["pending"] is None
+
+
+def test_a_car_start_says_hello_when_the_phone_opens_the_radio(svc, monkeypatch):
+    ready(svc)
+    connect(svc)
+    said = []
+    patch_audio(monkeypatch, said)
+    t = [1000.0]
+    monkeypatch.setattr(radio, "clock", lambda: t[0])
+    sp = FakeSpotify()
+    show = radio.save_show(svc, {"name": "Drive", "days": ["mon"], "device": "phone", "every": 3, "parts": ["time"],
+                                 "intro": True})
+    radio.start(svc, "me", show["id"], sp=sp, auto=True)
+    s = radio._SESSIONS["me"]
+    radio.tick(svc, s, sp)
+    assert said == [] and s["state"] == "playing"  # nobody listening yet
+    radio.now_view(svc, "me", listening=True)
+    radio.tick(svc, s, sp)
+    assert s["state"] == "break" and said and "Good" in said[0] and ("pause", "ph") in sp.calls
+    b = radio.now_view(svc, "me", listening=True)["break"]
+    sp.calls.clear()
+    radio.break_done(svc, "me", b["id"], sp=sp)
+    assert sp.calls == [("play", "ph", "")]  # the song carries on where it was
