@@ -1,5 +1,10 @@
 # What's new
 
+## 0.24.4
+More free Gemini allowance, and safer about it: when a model is busy or used up, Life OS now tries Gemini 3.6 Flash,
+3.5 Flash-Lite and 3.1 Flash-Lite (each has its own free allowance) instead of 3.7 Flash, which isn't in the free tier.
+A model that says its day is used up is looked at again after an hour, in case Google meant the minute.
+
 ## 0.24.3
 **Fixed: the radio not starting in the car.** Spotify only lists a phone once its app wakes up, which is often a little
 after the phone joins the car's Bluetooth, so the programme gave up at once. Now it keeps trying for 3 minutes.

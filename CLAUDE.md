@@ -57,7 +57,7 @@ lifeos/                 the service
                         Gemini 5xx: one retry, then GEMINI_FALLBACKS models (sticky for the rest of that chat), simple
                         schemas (gemini_schema: no empty params, open-ended objects as JSON text); v0.24.3 free tier: chain()
                         = background (loops, quick forced tools) on GEMINI_MODEL_LIGHT (flash-lite, 500/day) first; a
-                        429 marks that model spent (per day: until midnight Pacific; per minute: retryDelay) and the
+                        429 marks that model spent (per day only if no PerMinute: <= 1 h, re-checked; per minute: retryDelay); the
                         next is tried; all spent -> GeminiQuotaSpent; _pace keeps under FREE_RPM (GEMINI_FREE_TIER=0
                         off). scheduler.tell_loop_failed: plain English, quota said once a day
   tools.py              Tool registry (JSON schema + handler + policy ALLOW/APPROVE/DENY); Services dataclass

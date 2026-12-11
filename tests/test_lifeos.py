@@ -1856,16 +1856,17 @@ def test_gemini_server_errors_are_tried_again_without_running_tools_twice(svc, m
                       [GeminiServerError(503)] * 2)
     p = GeminiProvider(client=gem, model="gemini-3.8-flash", model_deep="gemini-3.8-flash")
     assert Agent(svc, provider=p).run("add bread") == "Added."
-    assert gem.tried == ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.7-flash"]
-    assert p.used == "gemini-3.7-flash"
+    assert gem.tried == ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.6-flash"]
+    assert p.used == "gemini-3.6-flash"
     # All of them busy: give up, and say what Google said and which models were tried.
-    gem = FlakyGemini([], [GeminiServerError(503, "This model is currently experiencing high demand")] * 6)
+    gem = FlakyGemini([], [GeminiServerError(503, "This model is currently experiencing high demand")] * 8)
     with pytest.raises(GeminiServerError) as e:
         GeminiProvider(client=gem, model="gemini-3.8-flash").chat("s", [], "plan dinners", lambda n, a: ("", False))
-    assert gem.failures == [] and len(gem.tried) == 6
+    assert gem.failures == [] and len(gem.tried) == 8
     text = aierrors.explain(e.value, "gemini")
     assert text.startswith("Gemini had a problem on its side (503: This model is currently experiencing high demand). "
-                           "Life OS tried 3 Gemini models (gemini-3.8-flash, gemini-3.7-flash, gemini-3.5-flash-lite).")
+                           "Life OS tried 4 Gemini models (gemini-3.8-flash, gemini-3.6-flash, gemini-3.5-flash-lite, "
+                           "gemini-3.1-flash-lite).")
     assert "choose another Gemini model" in text
     # With no fallbacks: twice on the one model.
     gem = FlakyGemini([], [GeminiServerError(500, "An internal error has occurred")] * 2)

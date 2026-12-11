@@ -15,13 +15,14 @@ MAX_STEPS = 15
 GEMINI_RETRY_WAITS = (3,)  # seconds before trying the same model again when Gemini answers with a server error (5xx)
 # When the chosen model stays busy ("this model is currently experiencing high demand"), these are tried next: each
 # Gemini model has its own capacity. GEMINI_FALLBACK_MODELS in .env changes them (comma-separated, or "none").
-GEMINI_FALLBACKS = ("gemini-3.7-flash", "gemini-3.5-flash-lite")
+GEMINI_FALLBACKS = ("gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")  # each has its own free allowance
 # v0.24.3, Google's free tier: each model has its own allowance per minute and per day (shown in AI Studio > Rate
 # limit). Flash allows 5 a minute and 20 a day; Flash-Lite 15 a minute and 500 a day. Background work (scheduled loops,
 # sorting, reading emails) goes to the light model first so the main model's 20 are kept for when someone asks.
 GEMINI_LIGHT = "gemini-3.5-flash-lite"   # GEMINI_MODEL_LIGHT in .env changes it ("none": no light model)
 FREE_RPM = {"lite": 15, "": 5}           # requests a minute on the free tier, by "lite" in the name; GEMINI_FREE_TIER=0
 PACIFIC = "America/Los_Angeles"          # daily allowances start again at midnight Pacific (8am UK most of the year)
+DAILY_RECHECK = 3600.0                   # a model whose daily allowance is used up is tried again after an hour
 log = logging.getLogger("lifeos.providers")
 STOPPED = "Stopped after too many steps; check the event log."
 
@@ -53,8 +54,10 @@ def quota_wait(e) -> tuple[bool, float]:
     usually says how long to wait ("retry in 34.5s", retryDelay '34s')."""
     import re
     msg = str(e)
-    if re.search(r"PerDay|per day", msg, re.I):
-        return True, max(60.0, next_pacific_midnight() - time.time())
+    # Only "per day" when Google names nothing per minute: a minute's limit taken for a day's would leave that model
+    # unused until tomorrow. And even a day's is looked at again after an hour (one request), in case it was wrong.
+    if re.search(r"PerDay|per day", msg, re.I) and not re.search(r"PerMinute|per minute", msg, re.I):
+        return True, max(60.0, min(DAILY_RECHECK, next_pacific_midnight() - time.time()))
     m = re.search(r"retry(?:Delay'?: '| in )(\d+(?:\.\d+)?)s", msg)
     return False, min(120.0, float(m.group(1)) + 1) if m else 60.0
 

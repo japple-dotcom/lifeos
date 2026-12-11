@@ -64,8 +64,15 @@ def test_a_used_up_model_is_skipped_until_its_allowance_starts_again():
     p = GeminiProvider(client=gem, model=FLASH, model_deep=FLASH, fallbacks=(), light=LITE)
     assert ask(p) == "ok" and gem.calls == [FLASH, LITE]  # Flash's 20 are gone: Flash-Lite answers
     until, daily = p.spent[FLASH]
-    assert daily and until >= providers.next_pacific_midnight() - 1  # remembered until midnight in California
-    assert ask(p) == "ok" and gem.calls == [FLASH, LITE, LITE]       # not asked again today
+    left = min(providers.DAILY_RECHECK, providers.next_pacific_midnight() - providers.time.time())
+    assert daily and abs(until - providers.time.time() - left) < 5  # an hour at most, never past midnight in California
+    assert ask(p) == "ok" and gem.calls == [FLASH, LITE, LITE]       # not asked again meanwhile
+
+
+def test_a_limit_naming_both_minute_and_day_counts_as_a_minute():
+    both = MINUTE.replace("}]}}", "}, {'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'}]}}")
+    daily, secs = providers.quota_wait(Quota(both))
+    assert not daily and secs < 30  # never left unused for the day by mistake
 
 
 def test_a_per_minute_limit_waits_only_as_long_as_google_says():
