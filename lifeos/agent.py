@@ -118,7 +118,9 @@ class Agent:
                     "It resets at midnight, or raise LIFEOS_MAX_RUNS_PER_DAY.")
         who = getattr(self.provider, "name", "?")
         self.svc.store.log_event(f"agent_start:{source}", f"[{who}] {prompt[:500]}")
+        # Scheduled loops and other unattended work start on the light Gemini model (its own, larger free allowance)
+        background = source.startswith("loop:")
         text = self.provider.chat(build_system(self.svc), [t.spec() for t in TOOLS], prompt,
-                                  self.handle_tool, deep=deep, history=history)
+                                  self.handle_tool, deep=deep, history=history, background=background)
         self.svc.store.log_event(f"agent_done:{source}", f"[{who}] {text[:2000]}")
         return text

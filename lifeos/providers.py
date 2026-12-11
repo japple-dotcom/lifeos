@@ -16,6 +16,12 @@ GEMINI_RETRY_WAITS = (3,)  # seconds before trying the same model again when Gem
 # When the chosen model stays busy ("this model is currently experiencing high demand"), these are tried next: each
 # Gemini model has its own capacity. GEMINI_FALLBACK_MODELS in .env changes them (comma-separated, or "none").
 GEMINI_FALLBACKS = ("gemini-3.7-flash", "gemini-3.5-flash-lite")
+# v0.24.3, Google's free tier: each model has its own allowance per minute and per day (shown in AI Studio > Rate
+# limit). Flash allows 5 a minute and 20 a day; Flash-Lite 15 a minute and 500 a day. Background work (scheduled loops,
+# sorting, reading emails) goes to the light model first so the main model's 20 are kept for when someone asks.
+GEMINI_LIGHT = "gemini-3.5-flash-lite"   # GEMINI_MODEL_LIGHT in .env changes it ("none": no light model)
+FREE_RPM = {"lite": 15, "": 5}           # requests a minute on the free tier, by "lite" in the name; GEMINI_FREE_TIER=0
+PACIFIC = "America/Los_Angeles"          # daily allowances start again at midnight Pacific (8am UK most of the year)
 log = logging.getLogger("lifeos.providers")
 STOPPED = "Stopped after too many steps; check the event log."
 
@@ -23,6 +29,34 @@ STOPPED = "Stopped after too many steps; check the event log."
 class ToolDone(Exception):
     """Raised by a tool callback once it has what it asked for (a forced tool such as save_triage): the provider stops
     there instead of sending the result back and waiting for the AI to say "saved", which doubled the wait."""
+
+
+class GeminiQuotaSpent(Exception):
+    """Every Gemini model Life OS may use has hit Google's allowance (for today, or for this minute). Callers that have
+    rules to fall back on use them; aierrors.explain turns it into plain English."""
+
+    def __init__(self, message: str, models: list[str], daily: bool):
+        super().__init__(message)
+        self.code, self.models_tried, self.daily = 429, models, daily
+
+
+def next_pacific_midnight(now: float | None = None) -> float:
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(PACIFIC)
+    t = datetime.fromtimestamp(now if now is not None else time.time(), tz)
+    return (t.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp()
+
+
+def quota_wait(e) -> tuple[bool, float]:
+    """(is_daily, seconds to wait) for a 429 from Gemini. Google names the quota (...PerDay... / ...PerMinute...) and
+    usually says how long to wait ("retry in 34.5s", retryDelay '34s')."""
+    import re
+    msg = str(e)
+    if re.search(r"PerDay|per day", msg, re.I):
+        return True, max(60.0, next_pacific_midnight() - time.time())
+    m = re.search(r"retry(?:Delay'?: '| in )(\d+(?:\.\d+)?)s", msg)
+    return False, min(120.0, float(m.group(1)) + 1) if m else 60.0
 
 
 class ClaudeProvider:
@@ -50,7 +84,7 @@ class ClaudeProvider:
 
     def chat(self, system: str, tools: list[dict], prompt: str, on_tool: ToolCallback, deep: bool = False,
              history: list[dict] | None = None, web_search: bool = False,
-             image: tuple[bytes, str] | None = None, quick: bool = False) -> str:
+             image: tuple[bytes, str] | None = None, quick: bool = False, background: bool = False) -> str:
         messages: list[dict] = [{"role": "user" if h["role"] == "user" else "assistant", "content": h["text"]}
                                 for h in (history or [])]
         if image:  # (bytes, mime type): only the fridge photo, only when someone taps
@@ -127,7 +161,7 @@ class GeminiProvider:
     name = "gemini"
 
     def __init__(self, api_key: str = "", model: str = "", model_deep: str = "", client=None,
-                 fallbacks: tuple[str, ...] | None = None):
+                 fallbacks: tuple[str, ...] | None = None, light: str = "", free_tier: bool = False):
         if client is None:
             from google import genai
 
@@ -138,14 +172,30 @@ class GeminiProvider:
                 client = genai.Client(api_key=api_key)
         self.client, self.model, self.model_deep = client, model, model_deep
         self.fallbacks = tuple(GEMINI_FALLBACKS if fallbacks is None else fallbacks)
+        self.light, self.free_tier = light, free_tier
         self.used = ""  # the model that answered last (it can be a fallback)
+        import threading
+        self._lock = threading.Lock()
+        self.spent: dict[str, tuple[float, bool]] = {}  # model -> (usable again at, daily?) after Google said "quota"
+        self._recent: dict[str, list[float]] = {}       # model -> times of requests in the last minute (free tier)
+
+    def chain(self, first: str, background: bool = False) -> list[str]:
+        """The models to try, in order: background work starts on the light model (Flash-Lite's 500 a day), someone
+        waiting starts on the chosen model and ends on the light one."""
+        order = ([self.light, first, *self.fallbacks] if background and self.light
+                 else [first, *self.fallbacks, self.light])
+        out = []
+        for m in order:
+            if m and m not in out:
+                out.append(m)
+        return out
 
     supports_web_search = False  # Gemini: product suggestions link to an Amazon search instead of a page
     supports_quick = True
 
     def chat(self, system: str, tools: list[dict], prompt: str, on_tool: ToolCallback, deep: bool = False,
              history: list[dict] | None = None, web_search: bool = False,
-             image: tuple[bytes, str] | None = None, quick: bool = False) -> str:
+             image: tuple[bytes, str] | None = None, quick: bool = False, background: bool = False) -> str:
         from google.genai import types
 
         decls, as_json = [], {}
@@ -164,9 +214,10 @@ class GeminiProvider:
                     for h in (history or [])]
         parts = [types.Part.from_bytes(data=image[0], mime_type=image[1])] if image else []
         contents.append(types.Content(role="user", parts=parts + [types.Part(text=prompt)]))
-        model = self.model_deep if deep else self.model
+        models = self.chain(self.model_deep if deep else self.model, background=background or quick)
         for _ in range(MAX_STEPS):
-            resp, model = self._generate(model, contents=contents, config=config)  # stays on a fallback once used
+            resp, model = self._generate(models, contents=contents, config=config)
+            models = models[models.index(model):] if model in models else models  # stays on a fallback once used
             if not resp.candidates or resp.candidates[0].content is None:
                 return "The AI returned no answer (possibly blocked by a safety filter)."
             reply = resp.candidates[0].content
@@ -233,14 +284,47 @@ class GeminiProvider:
             kw["config"] = cfg.model_copy(update={"thinking_config": None})
             return self.client.models.generate_content(model=m, **kw)
 
-    def _generate(self, model: str, **kw):
-        """generate_content, tried again after a pause when Gemini has a passing problem on its side (a 5xx, such as
-        "this model is currently experiencing high demand"), then on the fallback models, which have their own
-        capacity. The Claude client retries by itself. Tools are never run twice: only the request to Gemini is
+    def _free_rpm(self, m: str) -> int:
+        return FREE_RPM["lite"] if "lite" in m else FREE_RPM[""]
+
+    def _pace(self, m: str, can_skip: bool) -> bool:
+        """Free tier: keep under the model's requests a minute. Returns False (try the next model) when this one is
+        full and another can be tried; otherwise waits for a free slot."""
+        if not self.free_tier:
+            return True
+        while True:
+            with self._lock:
+                now = time.time()
+                recent = [t for t in self._recent.get(m, []) if now - t < 60]
+                if len(recent) < self._free_rpm(m):
+                    recent.append(now)
+                    self._recent[m] = recent
+                    return True
+                wait = 60 - (now - recent[0]) + 0.5
+            if can_skip:
+                return False
+            log.info("Gemini %s: %s requests this minute already, waiting %.0fs", m, len(recent), wait)
+            time.sleep(min(wait, 60))
+
+    def _usable(self, m: str) -> bool:
+        until = self.spent.get(m)
+        return until is None or until[0] <= time.time()
+
+    def _generate(self, models, **kw):
+        """generate_content on the first model that can take it. A passing problem on Google's side (a 5xx, such as
+        "this model is currently experiencing high demand") is tried again after a pause, then on the next model,
+        which has its own capacity. A 429 (that model's allowance for the minute or the day is used up) is remembered
+        until it starts again, and the next model is tried. Tools are never run twice: only the request to Gemini is
         repeated. Returns the answer and the model that gave it."""
-        models = [model] + [m for m in self.fallbacks if m and m != model]
-        last = None
-        for i, m in enumerate(models):
+        if isinstance(models, str):  # older callers: one model, then the fallbacks
+            models = [models] + [m for m in self.fallbacks if m and m != models]
+        models = list(models)
+        last, quota_only = None, True
+        open_ = [m for m in models if self._usable(m)]
+        for i, m in enumerate(open_):
+            if not self._pace(m, can_skip=i + 1 < len(open_)):
+                log.info("Gemini %s is full for this minute, trying %s", m, open_[i + 1])
+                continue
             for wait in (*GEMINI_RETRY_WAITS, None):
                 try:
                     resp = self._ask(m, kw)
@@ -248,15 +332,27 @@ class GeminiProvider:
                     return resp, m
                 except Exception as e:
                     code = self._status(e)
+                    if code == 429:
+                        daily, secs = quota_wait(e)
+                        self.spent[m] = (time.time() + secs, daily)
+                        log.warning("Gemini %s: allowance used up (%s); trying the next model", m,
+                                    "until midnight Pacific" if daily else f"for {secs:.0f}s")
+                        last = e
+                        break
                     if code < 500:
                         raise
-                    last = e
+                    last, quota_only = e, False
                     if wait is None:
                         break
                     log.warning("Gemini %s server error %s, trying again in %ss: %s", m, code, wait, str(e)[:200])
                     time.sleep(wait)
-            if i + 1 < len(models):
-                log.warning("Gemini %s still busy, trying %s", m, models[i + 1])
+            if i + 1 < len(open_):
+                log.warning("Gemini %s couldn't answer, trying %s", m, open_[i + 1])
+        if last is None or quota_only:
+            daily = all(self.spent.get(m, (0, False))[1] for m in models)
+            raise GeminiQuotaSpent(
+                ("Gemini's free daily allowance is used up (per day, free tier) for " if daily else
+                 "Gemini's free allowance for this minute is used up (rate limit) for ") + ", ".join(models), models, daily)
         last.models_tried = models  # for the message: which models were tried
         raise last
 
@@ -269,8 +365,10 @@ def make_provider(name: str, settings) -> ClaudeProvider | GeminiProvider:
         import os
         fb = os.environ.get("GEMINI_FALLBACK_MODELS")
         fallbacks = None if fb is None else tuple(m.strip() for m in fb.split(",") if m.strip() and m.strip() != "none")
+        light = os.environ.get("GEMINI_MODEL_LIGHT", GEMINI_LIGHT).strip()
+        free = os.environ.get("GEMINI_FREE_TIER", "1").strip().lower() not in ("0", "no", "false", "off")
         return GeminiProvider(settings.gemini_api_key, settings.gemini_model, settings.gemini_model_deep,
-                              fallbacks=fallbacks)
+                              fallbacks=fallbacks, light="" if light == "none" else light, free_tier=free)
     if name == "claude":
         return ClaudeProvider(settings.anthropic_api_key, settings.model, settings.model_deep)
     raise ValueError(f"unknown provider {name!r}; use 'claude' or 'gemini'")

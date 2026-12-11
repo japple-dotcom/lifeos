@@ -21,7 +21,8 @@ def explain(e: Exception, provider: str = "") -> str:
     low = msg.lower()
     name = type(e).__name__
     code = _status(e)
-    gem = provider == "gemini" or "google" in type(e).__module__ or "genai" in type(e).__module__
+    gem = (provider == "gemini" or "google" in type(e).__module__ or "genai" in type(e).__module__
+           or name == "GeminiQuotaSpent")
     who = "Gemini" if gem else "Claude"
     if "credit balance" in low or "billing" in low and "anthropic" in low or "purchase credits" in low:
         return ("Your Claude account has no credit left. Add some at console.anthropic.com > Billing (and set a "

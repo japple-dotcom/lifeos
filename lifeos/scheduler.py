@@ -22,9 +22,32 @@ def run_loop(agent, name: str, loop: dict) -> str:
     except Exception as e:
         log.exception("loop %s failed", name)
         agent.svc.store.log_event(f"loop_failed:{name}", str(e))
-        if agent.svc.notifier:
-            agent.svc.notifier.push(f"Loop '{name}' failed: {e}", title="Life OS error", priority=4)
+        tell_loop_failed(agent, name, e)
         return ""
+
+
+def tell_loop_failed(agent, name: str, e: Exception) -> None:
+    """One plain sentence, never a raw error. The assistant's allowance running out is said once a day at most: the
+    loops simply wait, and everything else keeps working by Life OS's own rules."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from .aierrors import explain
+    svc = agent.svc
+    if not svc.notifier:
+        return
+    provider = getattr(agent.provider, "name", "")
+    msg = explain(e, provider)
+    title = name.replace("_", " ").capitalize()
+    if getattr(e, "code", None) == 429 or "allowance" in msg or "limiting requests" in msg:
+        today = datetime.now(ZoneInfo(svc.settings.tz)).date().isoformat()
+        if svc.store.get_state("ai_quota_told") == today:
+            return
+        svc.store.set_state("ai_quota_told", today)
+        svc.notifier.push(f"{msg} Until then, {title.lower()} and other assistant jobs wait; everything else keeps "
+                          "working.", title="Life OS assistant", priority=3)
+        return
+    svc.notifier.push(f"{title} didn't run: {msg}", title="Life OS", priority=4)
 
 
 def start_scheduler(agent) -> BackgroundScheduler:
