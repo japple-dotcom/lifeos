@@ -26,7 +26,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt ruff
       - run: ruff check .
-      - run: python -m pytest -q tests/test_lifeos.py tests/test_app_packaging.py tests/test_v019_features.py tests/test_v020_features.py tests/test_v020_cast.py tests/test_v020_workhours.py tests/test_v021_features.py tests/test_v023_cloudflare.py tests/test_v024_move.py tests/test_v024_search.py
+      - run: python -m pytest -q tests/test_lifeos.py tests/test_app_packaging.py tests/test_v019_features.py tests/test_v020_features.py tests/test_v020_cast.py tests/test_v020_workhours.py tests/test_v021_features.py tests/test_v023_cloudflare.py tests/test_v024_move.py tests/test_v024_search.py tests/test_v024_quota.py tests/test_v025_helper.py
       - name: Cloudflare front door tests
         run: node --test cloudflare/test/*.test.mjs
 
@@ -133,8 +133,37 @@ jobs:
           name: ${{ matrix.key }}
           path: out/${{ matrix.out }}
 
+  android:
+    # The Life OS phone app (android/), built unsigned with the SDK's own tools. Each household's Life OS signs it with
+    # its own key (lifeos/apksign.py); here a throwaway key proves that signature is what Android checks.
+    needs: test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Android SDK parts
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - name: Build the phone app
+        run: android/build.sh out
+      - name: Sign it as a household would, and let Android's own tool check it
+        run: |
+          pip install cryptography
+          python packaging/sign_helper.py out/LifeOS-Helper-unsigned.apk /tmp/LifeOS.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --min-sdk-version 26 /tmp/LifeOS.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging /tmp/LifeOS.apk | head -4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/LifeOS-Helper-unsigned.apk
+
   release:
-    needs: [test, build]
+    needs: [test, build, android]
     # always(): a Mac build GitHub never found a machine for counts as "cancelled", which would skip the release.
     # The check below still insists on Windows, both Linux builds and at least one Mac app.
     if: >-
@@ -193,7 +222,10 @@ jobs:
           PY
           )
           # Built once: latest.json records this exact file's SHA-256 (a second build would differ and fail every update)
-          python packaging/make_update.py --out apps --feed "https://github.com/${{ github.repository }}/releases/download/$TAG" --apps "$KEYS"
+          # The phone app (when its build worked) goes in the feed too, with its SHA-256, for each Life OS to sign
+          HELPER=""; [ -f apps/LifeOS-Helper-unsigned.apk ] && HELPER=apps/LifeOS-Helper-unsigned.apk
+          [ -n "$HELPER" ] || echo "::warning::No phone app this time: its build failed. Life OS itself still updates."
+          python packaging/make_update.py --out apps --feed "https://github.com/${{ github.repository }}/releases/download/$TAG" --apps "$KEYS" --helper "$HELPER"
           ls -la apps
       - name: Publish
         if: env.SKIP != '1'

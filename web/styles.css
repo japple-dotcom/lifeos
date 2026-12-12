@@ -520,3 +520,8 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 650; min-
 .search-hit .meta { display: block; }
 .search-hit:hover strong { text-decoration: underline; }
 .search-found { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+
+/* v0.25 Settings, Radio: the Life OS phone app's two steps */
+.helper-steps { padding-left: 1.4rem; margin: 0.25rem 0; }
+.helper-steps li { padding-left: 0.25rem; }
+.helper-steps .hint { margin: 0.3rem 0 0; }

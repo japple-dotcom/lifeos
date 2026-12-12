@@ -1329,8 +1329,9 @@ def car_show(svc, now: datetime | None = None) -> dict | None:
     return best or (cands[0] if cands else None)
 
 
-def car_event(svc, event: str, now: datetime | None = None) -> dict:
-    """The phone connected to (or left) the car: start the car programme, or stop the one the car started."""
+def car_event(svc, event: str, now: datetime | None = None, helper: bool = False) -> dict:
+    """The phone connected to (or left) the car: start the car programme, or stop the one the car started. helper: the
+    Life OS phone app sent it, and it says the breaks itself, so no "open the Radio" notification."""
     if event not in ("connected", "disconnected"):
         raise RadioError("Say connected or disconnected.")
     with _LOCK:
@@ -1359,12 +1360,12 @@ def car_event(svc, event: str, now: datetime | None = None) -> dict:
         if _not_seen(e):
             # Spotify only lists the phone once its app wakes up, often a little after Bluetooth connects: keep trying.
             _CAR["pending"] = {"id": show["id"], "name": show["name"], "person": show.get("person", ""),
-                               "until": clock() + CAR_WAIT, "next": clock() + 10, "error": str(e)}
+                               "until": clock() + CAR_WAIT, "next": clock() + 10, "error": str(e), "helper": helper}
             return {"done": "waiting", "show": show["name"]}
         if svc.notifier:
             svc.notifier.push(f"{show['name']} couldn't start: {e}", title="Life OS Radio", priority=2)
         return {"done": "failed", "show": show["name"], "reason": str(e)}
-    _car_started(svc, show["name"], show.get("person", ""))
+    _car_started(svc, show["name"], show.get("person", ""), tell=not helper)
     return {"done": "started", "show": show["name"], "now": view}
 
 
@@ -1372,12 +1373,12 @@ def _not_seen(e: Exception) -> bool:
     return "can't see" in str(e) or "can't find" in str(e)
 
 
-def _car_started(svc, name: str, person: str) -> None:
+def _car_started(svc, name: str, person: str, tell: bool = True) -> None:
     with _LOCK:
         s = _SESSIONS.get(person)
         if s:
             s["car"] = True
-    if svc.notifier:
+    if tell and svc.notifier:
         svc.notifier.push(f"{name} is on. Tap to open the Radio for the breaks between songs.",
                           title="Life OS Radio", priority=2, actions=_open_link(svc))
 
@@ -1399,7 +1400,7 @@ def car_retry(svc) -> None:
             svc.notifier.push(f"{p['name']} couldn't start: {e}", title="Life OS Radio", priority=2)
         return
     _CAR["pending"] = None
-    _car_started(svc, p["name"], p["person"])
+    _car_started(svc, p["name"], p["person"], tell=not p.get("helper"))
 
 
 def overview(svc, person: str, base_url: str = "") -> dict:
@@ -1413,4 +1414,14 @@ def overview(svc, person: str, base_url: str = "") -> dict:
             "me": person, "redirect": redirect_for(base_url) if base_url else "",
             "speaker": voice.cast_cfg(svc).get("name", ""),
             "now": now_view(svc, person), "demo": bool(svc.settings.demo), "car_token": car_token(svc),
-            "public_url": (svc.settings.public_url or "").rstrip("/")}
+            "public_url": (svc.settings.public_url or "").rstrip("/"), "helper_apk": helper_apk(svc)}
+
+
+HELPER_PACKAGE = "uk.lifeos.helper"
+
+
+def helper_apk(svc) -> str:
+    """Where a signed-in grown-up downloads the Life OS phone app (android/), signed by this Life OS (apksign.py);
+    empty until an update feed lists it."""
+    from . import apksign
+    return "/api/helper.apk" if apksign.available(svc) else ""

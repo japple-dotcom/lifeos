@@ -1073,6 +1073,10 @@ def test_v022_radio_settings_and_programmes(base_url, browser):
     page.get_by_role("button", name="Save radio settings").click()
     page.locator("#toast").filter(has_text="Radio settings saved").wait_for()
     page.locator("#radio-set-shows li").filter(has_text="Commute home").wait_for()
+    # v0.25: the Life OS phone app is the way in; the sample household has no update feed, so it says it's coming
+    assert page.get_by_role("button", name="Link the Life OS phone app").is_disabled()
+    page.locator("#radio-helper-status").filter(has_text="next Life OS update").wait_for()
+    page.locator("#radio-car-other summary").click()  # the links for another automation app
     page.get_by_role("button", name="Make the car links").click()
     page.locator("#toast").filter(has_text="Car links made").wait_for()
     assert "/radio/car/" in page.get_by_label('Link for "connected to the car"').input_value()

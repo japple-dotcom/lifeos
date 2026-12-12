@@ -62,16 +62,23 @@ def build(out_dir: Path) -> Path:
     return target
 
 
-def feed(update: Path, base_url: str, apps: dict[str, str]) -> dict:
+def feed(update: Path, base_url: str, apps: dict[str, str], helper: Path | None = None) -> dict:
     v = version()
     data = update.read_bytes()
-    return {"version": v, "runtime": runtime(), "notes": notes(v),
-            "published": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "update": {"url": f"{base_url.rstrip('/')}/{update.name}", "sha256": hashlib.sha256(data).hexdigest(),
-                       "size": len(data)},
-            "apps": {k: f"{base_url.rstrip('/')}/{name}" for k, name in apps.items()}}
+    out = {"version": v, "runtime": runtime(), "notes": notes(v),
+           "published": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+           "update": {"url": f"{base_url.rstrip('/')}/{update.name}", "sha256": hashlib.sha256(data).hexdigest(),
+                      "size": len(data)},
+           "apps": {k: f"{base_url.rstrip('/')}/{name}" for k, name in apps.items()}}
+    if helper and helper.exists():
+        # v0.25: the phone app, unsigned: each household's Life OS checks this SHA-256 and signs it (lifeos/apksign.py)
+        raw = helper.read_bytes()
+        out["helper"] = {"url": f"{base_url.rstrip('/')}/{helper.name}", "sha256": hashlib.sha256(raw).hexdigest(),
+                         "size": len(raw), "version": v}
+    return out
 
 
+HELPER_FILE = "LifeOS-Helper-unsigned.apk"
 APP_FILES = {"mac-arm64": "LifeOS-mac-arm64.dmg", "mac-x64": "LifeOS-mac-intel.dmg",
              "windows-x64": "LifeOS-windows.exe", "linux-x86_64": "lifeos-linux-x86_64",
              "linux-arm64": "lifeos-linux-arm64"}
@@ -82,12 +89,13 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT / "dist"))
     ap.add_argument("--feed", default="", help="release download base URL; writes latest.json beside the update")
     ap.add_argument("--apps", default="", help="comma list of platform keys that have app downloads (default: all)")
+    ap.add_argument("--helper", default="", help="the unsigned phone app (" + HELPER_FILE + ") to list in latest.json")
     a = ap.parse_args()
     target = build(Path(a.out))
     print(target)
     if a.feed:
         keys = [k for k in (a.apps.split(",") if a.apps else APP_FILES) if k in APP_FILES]
-        f = feed(target, a.feed, {k: APP_FILES[k] for k in keys})
+        f = feed(target, a.feed, {k: APP_FILES[k] for k in keys}, Path(a.helper) if a.helper else None)
         (Path(a.out) / "latest.json").write_text(json.dumps(f, indent=2))
         print(Path(a.out) / "latest.json")
     return 0

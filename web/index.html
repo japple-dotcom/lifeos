@@ -1388,7 +1388,17 @@
         <button type="button" class="btn btn-primary btn-block" id="radio-connect">Connect my Spotify</button>
         <button type="button" class="btn btn-secondary btn-block" id="radio-disconnect" hidden>Disconnect my Spotify</button>
         <h3 id="radio-car-title">Start in the car</h3>
-        <p class="hint">A programme set to start "when my phone connects to the car" starts when your phone joins the car's Bluetooth, and stops when it leaves. An automation app on the phone (MacroDroid, free) calls these two links.</p>
+        <p class="hint">A programme set to start "when my phone connects to the car" starts when your phone joins the car's Bluetooth, and stops when it leaves. The free Life OS phone app (Android) does this, and says the breaks in your phone's Google voice, even with the screen off.</p>
+        <ol class="stack helper-steps" id="radio-helper-steps">
+          <li><a class="btn btn-secondary btn-block" id="radio-helper-get" href="/api/helper.apk" download="LifeOS.apk">Download the Life OS phone app</a>
+            <p class="hint">Open the download and press Install. Android asks once to allow installs from Chrome.</p></li>
+          <li><button type="button" class="btn btn-primary btn-block" id="radio-helper-link">Link the Life OS phone app</button>
+            <p class="hint">On the same phone. It opens the app, already signed in as you; there you choose your car.</p></li>
+        </ol>
+        <p class="hint" id="radio-helper-status" role="status" aria-live="polite"></p>
+        <details id="radio-car-other">
+        <summary>Use another automation app instead</summary>
+        <p class="hint">Or have an automation app (Tasker, Automate, MacroDroid) call these two links when the phone connects to and leaves the car.</p>
         <button type="button" class="btn btn-secondary btn-block" id="radio-car-make">Make the car links</button>
         <div class="stack" id="radio-car-links" hidden>
           <div class="field"><label for="radio-car-on">Link for "connected to the car"</label><input id="radio-car-on" type="text" readonly spellcheck="false"></div>
@@ -1397,6 +1407,7 @@
           <button type="button" class="btn btn-secondary btn-block" id="radio-car-off-copy">Copy the disconnected link</button>
           <p class="hint">Keep these private: they can start and stop the radio. Pressing Make the car links again makes new ones and the old ones stop working.</p>
         </div>
+        </details>
         <h3 id="radio-set-shows-title">Programmes</h3>
         <ul class="list" id="radio-set-shows" aria-labelledby="radio-set-shows-title"></ul>
         <button type="button" class="btn btn-secondary btn-block" id="radio-new-show">Add a programme</button>

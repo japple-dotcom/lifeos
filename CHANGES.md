@@ -1,5 +1,12 @@
 # What's new
 
+## 0.25.0
+**The Life OS phone app (Android), free: no MacroDroid needed.** When your phone joins the car's Bluetooth, your car
+programme starts by itself, and the breaks between songs are said on the phone, even with the screen off. Leaving the
+car stops it. Get it from Settings, Radio: Download the Life OS phone app, then Link the Life OS phone app (it signs in
+with a one-time code) and choose your car. Your own Life OS signs the app with a key only your household has, so newer
+versions install over the old one. The app can only start and stop the radio and say its breaks.
+
 ## 0.24.4
 More free Gemini allowance, and safer about it: when a model is busy or used up, Life OS now tries Gemini 3.6 Flash,
 3.5 Flash-Lite and 3.1 Flash-Lite (each has its own free allowance) instead of 3.7 Flash, which isn't in the free tier.

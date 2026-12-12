@@ -177,6 +177,7 @@
     $("#radio-presenter").checked = !!c.presenter;
     $("#radio-phone-voice").value = c.phone_voice || "phone";
     showCarLinks(r.car_token);
+    showHelper();
     $("#radio-redirect").value = r.redirect;
     const mine = r.connected[r.me];
     const others = r.people.filter((p) => p.id !== r.me).map((p) => `${p.name}: ${r.connected[p.id] ? "connected" : "not connected yet"}`);
@@ -205,6 +206,28 @@
       loadSettings();
     });
   });
+  // v0.25: the Life OS phone app (android/) — downloaded from Life OS's releases, linked with a one-time sign-in code
+  function showHelper() {
+    const ready = !!(info && info.helper_apk);
+    const get = $("#radio-helper-get");
+    get.hidden = !ready;
+    if (ready) get.href = info.helper_apk;
+    $("#radio-helper-link").disabled = !ready;
+    if (!ready) $("#radio-helper-status").textContent = "The phone app comes with the next Life OS update.";
+  }
+  $("#radio-helper-link").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    const status = $("#radio-helper-status");
+    const r = await api("/api/phones/sign-in-code", { method: "POST", body: { person: (info && info.me) || "" } });
+    if (!r.ok) { status.textContent = r.problem || "Couldn't make a sign-in code."; return; }
+    const code = new URL(r.link).searchParams.get("join");
+    const base = new URL(r.link).origin;
+    const fallback = info && info.helper_apk ? new URL(info.helper_apk, location.href).href : "";
+    status.textContent = "Opening the Life OS phone app… If nothing opens, download and install it first (step 1).";
+    location.href = `intent://setup?url=${encodeURIComponent(base)}&code=${encodeURIComponent(code)}` +
+      `#Intent;scheme=lifeos-helper;package=uk.lifeos.helper;` +
+      (fallback ? `S.browser_fallback_url=${encodeURIComponent(fallback)};` : "") + "end";
+  }));
+
   function showCarLinks(token) {
     $("#radio-car-links").hidden = !token;
     $("#radio-car-make").textContent = token ? "Make new car links" : "Make the car links";

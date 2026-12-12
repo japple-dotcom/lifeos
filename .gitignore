@@ -11,3 +11,4 @@ versions/
 *.pyc
 restore-pending/
 before-restore-*/
+android/build/

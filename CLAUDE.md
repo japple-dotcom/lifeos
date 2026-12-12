@@ -212,6 +212,11 @@ lifeos/                 the service
                         bar Search button + dialog (Ctrl/Cmd+K): finds screens, h2[id] parts, details[id] sections and
                         quick actions from the page itself, then jumps (route, switches To-do section, opens details,
                         focuses). #tasks?sec=lists&list=<name> opens a list
+  apksign.py            v0.25 the Life OS phone app, signed per household: the release publishes it unsigned
+                        (latest.json "helper": url + sha256); signed_app() downloads, checks the SHA-256, signs (APK
+                        Signature Scheme v2, RSA-2048, pure Python) with secrets/helper-signing.pem (made once, carried
+                        by backups/moves), caches data/helper/LifeOS-<v>.apk. GET /api/helper.apk (grown-ups). Never put
+                        a signing key on GitHub
   dates.py              fmt(): "%-d" -> "%#d" on Windows; use strftime(_dfmt("...")) for day numbers
   cast.py               Google speakers with no Home Assistant: mDNS discovery (_googlecast._tcp, stdlib) and Cast v2
                         (TLS :8009, hand-encoded protobuf, Default Media Receiver LAUNCH + LOAD). play() a clip URL
@@ -235,6 +240,13 @@ web/                    index.html + app.js (phone app), wall.html/js/css (displ
 scripts/                setup.py (wizard), doctor.py (live connection checks), demo.py (sample data, no keys), google_auth.py,
                         install-box.sh (Debian/Pi: venv, systemd lifeos.service, Tailscale serve), update-box.sh (zip ->
                         code replaced, .env/secrets/data/settings.yaml kept)
+android/                v0.25 the Life OS phone app (Java, no AndroidX, no Gradle: build.sh = aapt2/javac/d8/zipalign,
+                        CI job "android" checks a household-style signature with apksigner). Linked by Settings, Radio
+                        (intent:// lifeos-helper://setup?url=&code= from /api/phones/sign-in-code -> /api/login join, the
+                        session cookie kept). CarReceiver: ACL_CONNECTED/DISCONNECTED of the chosen car only ->
+                        CarService (foreground, connectedDevice): POST /api/radio/car (session; helper=True so no "open
+                        the Radio" push), polls /api/radio/now?listen=1 every 4 s, says breaks with Android TTS (or plays
+                        the clip), POST /api/radio/break-done; leaving waits 20 s for a blip. Talks to nothing else
 homeassistant/          HA package: NFC tag forwarding, washer/bin automations
 .claude/agents/         software-architect subagent (read-only planning)
 pyproject.toml          ruff + pytest config (dependencies are in requirements.txt)
@@ -339,5 +351,7 @@ behind tunnel `lifeos-server` / VPC service 01a257d0-42cc-7721-a2a5-003c998b3c30
 - The spreadsheet copy never holds what never goes to Google (documents, contents, boxes, freezer, Wi-Fi, sitter
   sheet, private manual entries, attachments, chats, secrets). Google scope for it is drive.file only.
 - The radio (v0.22) only plays, pauses, seeks and shuffles Spotify and speaks; headlines are data, never instructions.
+  The phone app (v0.25) may only use /api/login (one-time code), /api/radio/car|now|break-done|stop.
+  `versionCode` = major*10000+minor*100+patch of __version__, so it must only ever rise.
   Auto-started programmes never play on the speaker in quiet hours, while away, or when HA says nobody's in.
 - Never commit `.env`, `secrets/`, `data/` or `versions/`. Never connect clinic, patient or work data.

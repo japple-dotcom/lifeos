@@ -6,7 +6,7 @@ import logging
 from types import SimpleNamespace
 
 from fastapi import Body, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from . import localonly, radio
 
@@ -117,6 +117,24 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
         if not radio.car_token_ok(svc, token):
             raise HTTPException(404, "Not found")
         return _call(lambda: radio.car_event(svc, event))
+
+    # v0.25: the Life OS phone app (android/) does the same as the car links, signed in as the person who linked it
+    @app.post("/api/radio/car")
+    def api_radio_car(body: dict = BODY, person: str = Depends(person_dep)):
+        return _call(lambda: radio.car_event(svc, str(body.get("event") or ""), helper=True))
+
+    @app.get("/api/helper.apk", include_in_schema=False)
+    def api_helper_apk(person: str = Depends(person_dep)):
+        from . import apksign
+        try:
+            path = apksign.signed_app(svc)
+        except apksign.HelperError as e:
+            raise HTTPException(404, str(e)) from e
+        except Exception as e:  # noqa: BLE001 - GitHub unreachable and the like
+            log.warning("phone app: %s", e)
+            raise HTTPException(503, "Couldn't get the phone app just now. Try again in a minute.") from e
+        svc.store.log_event("helper_download", person)
+        return FileResponse(path, media_type="application/vnd.android.package-archive", filename="LifeOS.apk")
 
     @app.get("/api/radio/now")
     def api_radio_now(listen: bool = False, person: str = Depends(person_dep)):
