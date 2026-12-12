@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, oauth, sessions
+from . import approvals, oauth, plaintext, sessions
 from .accounts import GoogleAccounts
 from .agent import Agent
 from . import (activity, adminhour, agenda, aierrors, away, bills, bins, bridge, cars, childcare, christmas, deliveries, doctor,
@@ -1044,6 +1044,8 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         for t in turns:
             if t["role"] == "user" and t["text"].startswith("[Asked by"):
                 t["text"] = t["text"].split("] ", 1)[-1]
+            elif t["role"] != "user":
+                t["text"] = plaintext.clean(t["text"])  # replies saved before v0.26.1
         return {"turns": turns}
 
     @app.post("/api/conversation/reset")

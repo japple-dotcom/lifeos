@@ -452,7 +452,10 @@ class Store:
         # Only '?' placeholders are interpolated; values are bound parameters.
         row = self._exec(f"SELECT name, text, at FROM briefs WHERE name IN ({marks}) ORDER BY id DESC LIMIT 1",  # nosec B608
                          names).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        from .plaintext import clean  # briefs saved before v0.26.1 can still hold **stars**
+        return {**dict(row), "text": clean(row["text"])}
 
     # renewals
     def add_renewal(self, name: str, due_date: str, category: str = "", notes: str = "",

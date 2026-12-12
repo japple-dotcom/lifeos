@@ -151,6 +151,8 @@ def h_send_draft(svc: Services, draft_id: str, summary: str = "", person: str | 
 
 
 def h_notify(svc: Services, message: str, title: str = "Life OS", urgent: bool = False):
+    from .plaintext import clean
+    message, title = clean(message), clean(title) or "Life OS"  # a notification shows text as it is
     _need(svc.notifier, "ntfy").push(message, title=title, priority=5 if urgent else 3)
     svc.store.log_event("notify", message)
     return {"ok": True}

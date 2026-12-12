@@ -217,6 +217,9 @@ lifeos/                 the service
                         Signature Scheme v2, RSA-2048, pure Python) with secrets/helper-signing.pem (made once, carried
                         by backups/moves), caches data/helper/LifeOS-<v>.apk. GET /api/helper.apk (grown-ups). Never put
                         a signing key on GitHub
+  plaintext.py          v0.26.1 clean(): the assistant's Markdown -> plain words (bold/italic marks, headings, rules,
+                        code ticks dropped; bullets -> •; links -> text (url)). Applied in Agent.run, h_notify,
+                        store.latest_brief and /api/conversation; nothing in Life OS renders Markdown
   dates.py              fmt(): "%-d" -> "%#d" on Windows; use strftime(_dfmt("...")) for day numbers
   cast.py               Google speakers with no Home Assistant: mDNS discovery (_googlecast._tcp, stdlib) and Cast v2
                         (TLS :8009, hand-encoded protobuf, Default Media Receiver LAUNCH + LOAD). play() a clip URL

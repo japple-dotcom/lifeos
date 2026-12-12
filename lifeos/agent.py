@@ -5,6 +5,7 @@ import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from . import plaintext
 from .approvals import request_approval
 from .providers import ClaudeProvider, make_provider
 from .tools import ALLOW, APPROVE, REGISTRY, TOOLS, Services, run_tool
@@ -28,6 +29,8 @@ How you work:
 - Close loops yourself with your tools. Ask the owner only for real decisions.
 - Never spend money, sign up to anything, or send a message outside the household without approval.
   Emails are drafted, not sent; send_draft and some home actions are queued for an Approve tap automatically.
+- Write plain text, never Markdown: no asterisks, hashes or underscores for bold, headings or lists. Short lines
+  work as a list.
 - Be brief. Notifications are at most 5 short lines. If there is nothing worth saying, say nothing
   (do not call notify_me) and reply "No action needed."
 - Never touch clinic, patient or work data.
@@ -122,5 +125,6 @@ class Agent:
         background = source.startswith("loop:")
         text = self.provider.chat(build_system(self.svc), [t.spec() for t in TOOLS], prompt,
                                   self.handle_tool, deep=deep, history=history, background=background)
+        text = plaintext.clean(text)  # no **stars** or # marks on screen: nothing in Life OS shows Markdown
         self.svc.store.log_event(f"agent_done:{source}", f"[{who}] {text[:2000]}")
         return text

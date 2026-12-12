@@ -1,5 +1,10 @@
 # What's new
 
+## 0.26.1
+**Fixed: stars (\*\*) in the morning brief.** The assistant sometimes wrote in a format meant for bold and lists, and
+Life OS showed the marks instead. Briefs, Ask answers and notifications are now plain words (lists get a •), including
+the briefs already saved, and the assistant is told to write plain text.
+
 ## 0.26.0
 **A new look, built like an Android app.** Life OS was a few very long pages (Home was 33 phone screens long). Now:
 - **Four tabs at the bottom:** Today, To-do, Lists and Home. Lists (shopping and the week's dinners) has its own tab.
