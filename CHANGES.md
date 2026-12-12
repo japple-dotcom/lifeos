@@ -1,5 +1,18 @@
 # What's new
 
+## 0.26.0
+**A new look, built like an Android app.** Life OS was a few very long pages (Home was 33 phone screens long). Now:
+- **Four tabs at the bottom:** Today, To-do, Lists and Home. Lists (shopping and the week's dinners) has its own tab.
+- **"Search or ask Life OS" at the top** of every tab: find anything, or ask a question straight from there. Your
+  initial, top right, opens Settings.
+- **Home is five tiles** (House, Family, Money, Plans, Where things are). Each opens a short list, and each item opens
+  its own page. Settings is a short list too.
+- **One line per to-do.** Tap one to see the rest: the suggestion, Find time, snooze and Change. A label says when one
+  needs you ("Quick question", "Options to buy").
+- **The arrow at the top goes back up a level**, and Android's Back button works everywhere.
+- Today puts what needs you first. Clearer text (Android's own size; Large and Extra large still in Display and
+  reading), softer colours, and dark mode follows your phone.
+
 ## 0.25.0
 **The Life OS phone app (Android), free: no MacroDroid needed.** When your phone joins the car's Bluetooth, your car
 programme starts by itself, and the breaks between songs are said on the phone, even with the screen off. Leaving the

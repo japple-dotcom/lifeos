@@ -76,6 +76,26 @@ def _phone(browser):
     return ctx, page
 
 
+def _expand_todos(page):
+    """v0.26: to-do rows are one line; open them all to reach their buttons."""
+    page.evaluate("document.querySelectorAll('.todo-open[aria-expanded=false]').forEach((b) => b.click())")
+
+
+def _home(page, tile, row):
+    """v0.26: Home > a tile > a row (each part of Home is its own page)."""
+    page.get_by_role("link", name="Home", exact=True).click()
+    page.get_by_role("link", name=re.compile("^" + re.escape(tile))).click()
+    page.get_by_role("link", name=re.compile("^" + re.escape(row))).click()
+
+
+def _settings(page, row):
+    """v0.26: Settings (the initial at the top of each tab) > a row."""
+    if not page.locator("#me-avatar").is_visible():
+        page.get_by_role("link", name="Today", exact=True).click()
+    page.get_by_role("link", name=re.compile("^Settings")).click()
+    page.get_by_role("link", name=re.compile("^" + re.escape(row))).click()
+
+
 def _sign_in(page, url, name="Joe"):
     page.goto(f"{url}/app/")
     page.get_by_role("button", name=name).click()
@@ -150,10 +170,15 @@ def test_a_day_in_the_app(base_url, browser):
     page.get_by_label("Show").select_option(label="Everything")
 
     # Self-solving: the landing bulb is matched from home details; Mum's present asks one question first
+    assert page.locator(".todo-panel:not([hidden])").count() == 0  # one line each until tapped
     bulb = page.locator(".todo").filter(has_text="landing lightbulb")
+    bulb.locator(".todo-open").click()
+    assert bulb.locator(".todo-open").get_attribute("aria-expanded") == "true"
     amazon = bulb.get_by_role("link", name="Find Philips LED bulb B22 bayonet, 8.5W LED, warm white (2700K) on Amazon (opens Amazon)")
     assert amazon.get_attribute("href").startswith("https://www.amazon.co.uk/s?k=Philips+LED+bulb+B22")
     mum = page.locator(".todo").filter(has_text="Mum's birthday present")
+    assert mum.locator(".todo-chip").inner_text() == "Quick question"
+    mum.locator(".todo-open").click()
     mum.get_by_role("button", name="Gardening").click()
     # Gift memory: her wish list comes first, and last year's present isn't suggested again
     page.locator(".todo").filter(has_text="Mum's birthday present").filter(has_text="Hori hori garden knife").wait_for()
@@ -180,7 +205,7 @@ def test_a_day_in_the_app(base_url, browser):
     page.get_by_role("article", name="Redecorate the hallway").filter(has_text="2 of 6 done").wait_for()
 
     # Lists: the item from Ask is on Shopping; tick one off
-    page.get_by_role("button", name="Lists", exact=True).click()
+    page.get_by_role("link", name="Lists", exact=True).click()
     page.get_by_role("button", name="Mark done: Oat milk").wait_for()
     page.get_by_role("button", name="Mark done: Milk", exact=True).click()
     page.locator("#toast").filter(has_text="Done: Milk").wait_for()
@@ -192,22 +217,28 @@ def test_a_day_in_the_app(base_url, browser):
     page.get_by_role("button", name="Save dinners").click()
     page.locator("#toast").filter(has_text="Dinners saved").wait_for()
 
-    # Renewals: add one
-    page.get_by_role("button", name="Renewals").click()
+    # Renewals: Home > Money > Renewals and cars; add one, then Back goes up a level
+    _home(page, "Money", "Renewals and cars")
+    page.get_by_role("heading", level=1, name="Renewals and cars").wait_for()
     page.get_by_label("What renews?").fill("TV licence")
     page.get_by_label("Renewal or expiry date").fill("2027-06-30")
     page.get_by_role("button", name="Add renewal").click()
     page.get_by_role("button", name="Remove TV licence").wait_for()
+    page.get_by_role("button", name="Back").click()
+    page.get_by_role("heading", level=1, name="Money").wait_for()
+    assert page.url.endswith("#home/money")
 
     # Home: a quick action and a chore
-    page.get_by_role("link", name="Home").click()
+    page.get_by_role("link", name="Home", exact=True).click()
+    assert page.locator("#home-tiles .tile").count() == 5
     page.get_by_role("button", name="Vacuum now").click()
     page.locator("#toast").filter(has_text="Done: Vacuum now").wait_for()
+    _home(page, "Family", "Chores and pocket money")
     page.get_by_role("button", name="Leo: Bins out done, 50p").click()
     page.locator(".kid").filter(has_text="Leo").filter(has_text="80p owed").wait_for()
 
     # Settings: bigger text sticks
-    page.get_by_role("link", name="Settings").click()
+    _settings(page, "Display and reading")
     page.get_by_label("Extra large").check()
     assert "text-xl" in page.evaluate("document.documentElement.className")
 
@@ -226,6 +257,8 @@ def test_get_an_electrician_end_to_end(base_url, browser):
     _sign_in(page, url)
     page.get_by_role("link", name="To-do").click()
     card = page.locator(".todo").filter(has_text="Kitchen socket")
+    card.locator(".todo-chip").filter(has_text="Ready to arrange").wait_for()
+    card.locator(".todo-open").click()
     card.get_by_role("radio", name=re.compile("Spark Electrical")).wait_for()
     assert card.get_by_role("radio", name=re.compile("Spark Electrical")).is_checked()  # the go-to comes first
     assert card.get_by_text("Ready in Gmail:").is_visible()  # the same email already waits in Gmail drafts
@@ -252,6 +285,7 @@ def test_get_an_electrician_end_to_end(base_url, browser):
             break
     page.reload()
     card = page.locator(".todo").filter(has_text="Kitchen socket")
+    card.locator(".todo-open").click()
     card.get_by_text("They replied", exact=True).wait_for()
     hour = int(re.match(r"\d+", first_time.group(2)).group()) % 12 + (12 if "pm" in first_time.group(2) else 0)
     assert card.get_by_label("Time").input_value().startswith(f"{hour:02d}:")  # pre-filled with the time they agreed
@@ -264,12 +298,13 @@ def test_get_an_electrician_end_to_end(base_url, browser):
     assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0  # nothing spills sideways
 
     # Find time for a do-it-yourself job puts it in the calendar
+    _expand_todos(page)
     page.get_by_role("button", name=re.compile("^Find time to do:")).first.click()
     page.locator(".find-time .chip").first.click()
     page.locator("#toast").filter(has_text="In your calendar").wait_for()
 
     # Home: save a new tradesperson and make them the go-to
-    page.get_by_role("link", name="Home").click()
+    _home(page, "Where things are", "Trades and contacts")
     page.get_by_text("Add a tradesperson").click()
     page.locator("#ct-name").fill("Lee")
     page.locator("#ct-company").fill("Bright Sparks")
@@ -338,13 +373,13 @@ def test_everyday_shortcuts(base_url, browser):
     plan.get_by_role("button", name="Add to calendar").click()
     page.locator("#toast").filter(has_text=f"{n} job").wait_for()
     # Shopping mode
-    page.get_by_role("button", name="Lists").click()
+    page.get_by_role("link", name="Lists", exact=True).click()
     page.get_by_role("button", name="Shopping mode: big ticks, screen stays on").click()
     assert page.evaluate("document.body.classList.contains('shop-mode')")
     page.get_by_role("button", name="Finished shopping").click()
     assert not page.evaluate("document.body.classList.contains('shop-mode')")
     # Settings: the Google checklist with the address to copy
-    page.get_by_role("link", name="Settings").click()
+    _settings(page, "Google accounts")
     page.locator("#google-checklist li").first.wait_for()
     assert "/auth/google/callback" in page.locator("#google-checklist code").inner_text()
     assert errors == []
@@ -367,7 +402,7 @@ def test_predictions_ordering_sharing_offline_and_leaving(base_url, browser):
     page.locator("#toast").filter(has_text=f"Added: {title}").wait_for()
     assert any(t["title"].lower() == title.lower() for t in svc.google.get().list_tasks("Shopping"))
     # Lists: order online. Items with a usual Amazon product go in one basket link; the rest get search links
-    page.get_by_role("button", name="Lists", exact=True).click()
+    page.get_by_role("link", name="Lists", exact=True).click()
     page.locator("#shop-order").wait_for()
     page.locator("#shop-other a").first.wait_for()
     assert "tesco.com" in page.locator("#shop-other a").first.get_attribute("href")
@@ -396,7 +431,7 @@ def test_predictions_ordering_sharing_offline_and_leaving(base_url, browser):
     page.locator("#outbox-banner").wait_for(state="hidden")
     assert any("chimney" in t["title"].lower() for g in svc.google.people.values() for t in g.tasks)
     # Leaving home check: lights off and heating down in a tap; nothing ever unlocked
-    page.get_by_role("link", name="Home").click()
+    _home(page, "House", "Leaving home check")
     page.get_by_role("button", name="Check before I go").click()
     page.get_by_role("button", name=re.compile("^Turn off: Kitchen")).click()
     page.locator("#toast").filter(has_text="Kitchen lights: turn off").wait_for()
@@ -496,8 +531,7 @@ def test_offline_copy_when_life_os_cant_be_reached(base_url, browser):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     _sign_in(page, url, "Sue")
-    page.get_by_role("link", name="To-do").click()
-    page.get_by_role("button", name="Lists", exact=True).click()
+    page.get_by_role("link", name="Lists", exact=True).click()
     first = page.locator("#task-list .done-btn").first
     first.wait_for()
     item = first.get_attribute("aria-label").removeprefix("Mark done: ")
@@ -508,8 +542,7 @@ def test_offline_copy_when_life_os_cant_be_reached(base_url, browser):
     page.reload()
     page.get_by_role("heading", level=1).filter(has_text="Sue").wait_for()  # Today, as last sent
     page.locator("#outbox-banner").filter(has_text="Offline: showing what Life OS last sent at").wait_for()
-    page.get_by_role("link", name="To-do").click()
-    page.get_by_role("button", name="Lists", exact=True).click()
+    page.get_by_role("link", name="Lists", exact=True).click()
     page.get_by_role("button", name=f"Mark done: {item}", exact=True).click()
     page.locator("#toast").filter(has_text=f"Saved offline: {item}").wait_for()
     page.get_by_label("Add to this list").fill("Bin bags")
@@ -519,8 +552,7 @@ def test_offline_copy_when_life_os_cant_be_reached(base_url, browser):
     page.locator("#outbox-banner").filter(has_text="2 changes saved on this phone").wait_for()
     # Still offline after closing and opening the app: the tick stays done, the add stays waiting
     page.reload()
-    page.get_by_role("link", name="To-do").click()
-    page.get_by_role("button", name="Lists", exact=True).click()
+    page.get_by_role("link", name="Lists", exact=True).click()
     page.get_by_text("Bin bags (saved on this phone, waiting to send)").wait_for()
     assert page.get_by_role("button", name=f"Mark done: {item}", exact=True).count() == 0
     # Back: both go through without anyone pressing anything
@@ -531,7 +563,7 @@ def test_offline_copy_when_life_os_cant_be_reached(base_url, browser):
     page.locator("#outbox-banner").wait_for(state="hidden")
     assert any(t["title"] == "Bin bags" for g in svc.google.people.values() for t in g.tasks)
     # Signing out clears the copy on the phone
-    page.get_by_role("link", name="Settings").click()
+    _settings(page, "This phone")
     page.get_by_role("button", name="Sign out").click()
     page.get_by_role("button", name="Sign in").wait_for()
     assert page.evaluate("Object.keys(localStorage).filter((k) => k.startsWith('lifeos.offline:')).length") == 0
@@ -586,11 +618,12 @@ def test_v015_money_childcare_manual_energy_and_dinners(base_url, browser):
     page.locator("#suggest-result").filter(has_text="Suggested").wait_for()
     assert page.locator("#meal-fields .why").count() >= 1
     # Home: cheapest time, the manual (a private Wi-Fi entry stays off the kitchen display)
-    page.get_by_role("link", name="Home").click()
+    _home(page, "House", "Cheapest time to run")
     page.locator("#energy-list li").first.wait_for()
     page.get_by_role("button", name=re.compile("^Switch Dishwasher on at")).click()
     page.locator("#toast").filter(has_text="Dishwasher switches on at").wait_for()
     assert any(r.get("status") == "pending" for r in svc.store.records("energy_run"))
+    page.goto(f"{url}/app/#page/manual-block")
     page.locator("#manual-list li").filter(has_text="Stopcock").wait_for()
     assert "private" in page.locator("#manual-list li").filter(has_text="Wi-Fi").inner_text()
     page.locator("#manual-add summary").click()
@@ -600,10 +633,11 @@ def test_v015_money_childcare_manual_energy_and_dinners(base_url, browser):
     page.locator("#manual-list li").filter(has_text="Gas meter").wait_for()
     assert any(t["title"] == "Gas meter" for t in svc.google.get().list_tasks("Home manual"))
     # Gift memory
+    page.goto(f"{url}/app/#page/gifts-block")
     page.locator("#gifts-list li").filter(has_text="Mum").wait_for()
     assert "Hori hori garden knife" in page.locator("#gifts-list li").filter(has_text="Mum").inner_text()
     # Settings: version, and an update file can't be installed into the sample household
-    page.get_by_role("link", name="Settings").click()
+    _settings(page, "Updates and this computer")
     page.locator("#sys-version").filter(has_text="Life OS").wait_for()
     assert "sample household" in page.locator("#sys-version").inner_text()
     assert errors == []
@@ -661,9 +695,10 @@ def test_v016_bills_trips_school_run_admin_hour_goals_and_setup(base_url, browse
     page.locator("#trips-list li").filter(has_text="Malaga").wait_for()
     assert "Passports" in [t["title"] for t in svc.google.get().list_tasks("Packing: Malaga")]
     # Home: energy report and saving goals
-    page.get_by_role("link", name="Home").click()
+    _home(page, "House", "Energy this week")
     page.locator("#report-list li").filter(has_text="Electricity").wait_for()
     assert page.locator("#report-tip").inner_text()
+    page.goto(f"{url}/app/#page/kids-block")
     ava = page.locator(".kid").filter(has_text="Ava")
     ava.locator(".goal").filter(has_text="Lego treehouse").wait_for()
     ava.get_by_role("button", name=re.compile("^Put .* towards it$")).click()
@@ -680,6 +715,7 @@ def test_v016_bills_trips_school_run_admin_hour_goals_and_setup(base_url, browse
     assert "of 16 done" in page.locator("#setup-all-count").inner_text()
     assert page.locator("#setup-all-groups h3").count() == 3
     # Settings: sign in a phone (the sample household has no https address, so it says what to do first)
+    page.goto(f"{url}/app/#settings?sec=phone-signin")
     page.locator("#phone-signin summary").click()
     page.get_by_role("button", name="Code for Sue's phone").click()
     page.locator("#phone-signin-status").filter(has_text="https://").wait_for()
@@ -741,7 +777,7 @@ def test_v017_check_haggle_recipe_party_away_agenda_seasonal(base_url, browser):
     assert "Decisions to make" in page.locator("#agenda-body").inner_text()
     page.locator("#agenda-dialog").get_by_role("button", name="Close").click()
     # Home: seasonal jobs
-    page.get_by_role("link", name="Home").click()
+    _home(page, "House", "Seasonal jobs")
     page.locator("#seasonal-now li").first.wait_for()
     assert errors == []
     ctx.close()
@@ -833,17 +869,20 @@ def test_v018_parcels_bins_rota_study_date_sitter_cars_livetest(base_url, browse
     page.get_by_role("button", name="Got it: Lego treehouse").click()
     page.locator("#parcels-list").filter(has_not_text="Lego treehouse").wait_for()
     # Home: bins, cleaning rota (tick one), homework, date night, sitter
-    page.goto(f"{url}/app/#home")
+    page.goto(f"{url}/app/#page/bins-block")
+    page.locator("#bins-next").filter(has_text=re.compile(".")).wait_for()
+    page.goto(f"{url}/app/#page/clean-block")
     page.locator("#clean-list li").first.wait_for()
-    assert page.locator("#bins-next").inner_text()
     first = page.locator("#clean-list li").first.get_by_role("button", name=re.compile("^Done: "))
     job = first.get_attribute("aria-label").removeprefix("Done: ")
     first.click()
     page.get_by_role("button", name=f"Undo: {job}").wait_for()
+    page.goto(f"{url}/app/#page/study-block")
     page.get_by_text("Add homework").click()
     page.get_by_label("What's the homework?", exact=True).fill("Read chapter 3")
     page.get_by_role("button", name="Save homework").click()
     page.locator("#study-homework").filter(has_text="Read chapter 3").wait_for()
+    page.goto(f"{url}/app/#page/date-block")
     page.wait_for_function("document.querySelector('#date-message').value.includes('are you free to babysit')")
     page.get_by_role("button", name="Put it in the calendar").click()
     page.locator("#toast").filter(has_text="Date night is in the calendar").wait_for()
@@ -904,7 +943,7 @@ def test_v019_christmas_kit_garden_meters_documents_contents_fridge_week(base_ur
     page.on("pageerror", lambda e: errors.append(str(e)))
     _sign_in(page, url)
     page.locator("#kit-tomorrow, #xmas-today").first.wait_for(state="attached")
-    page.goto(f"{url}/app/#home")
+    page.goto(f"{url}/app/#page/xmas-block")
     # Christmas: add someone and a present
     page.locator("#xmas-people details").first.wait_for()
     page.get_by_label("Add someone to buy for").fill("Uncle Rob")
@@ -918,18 +957,22 @@ def test_v019_christmas_kit_garden_meters_documents_contents_fridge_week(base_ur
     page.get_by_role("button", name="Put the dates in our to-dos").click()
     page.locator("#toast").filter(has_text=re.compile("to-dos")).wait_for()
     # school kit: lost property
+    page.goto(f"{url}/app/#page/kit-block")
     page.locator("#kit-next").filter(has_text=re.compile(".")).wait_for()
     page.get_by_text("Lost something?").click()
     page.get_by_label("What's missing?").fill("blue water bottle")
     page.get_by_role("button", name="Remind us to check lost property").click()
     page.locator("#toast").filter(has_text="next school day").wait_for()
     # garden: the demo forecast has a frost tonight
+    page.goto(f"{url}/app/#page/garden-block")
     page.locator("#garden-advice").filter(has_text="Frost tonight").wait_for()
     # meters: type a gas reading
+    page.goto(f"{url}/app/#page/meters-block")
     page.get_by_label("New gas reading (m³)").fill("4100")
     page.get_by_role("button", name="Save gas reading").click()
     page.locator("#toast").filter(has_text="Gas reading saved").wait_for()
     # documents: find, then add one
+    page.goto(f"{url}/app/#page/docs-block")
     page.get_by_label("Find a document").fill("where's Leo's passport")
     page.get_by_role("button", name="Find", exact=True).click()
     page.locator("#docs-answer").filter(has_text="Grey folder").wait_for()
@@ -940,6 +983,7 @@ def test_v019_christmas_kit_garden_meters_documents_contents_fridge_week(base_ur
     page.get_by_role("button", name="Save document").click()
     page.locator("#docs-list").filter(has_text="Ava's birth certificate").wait_for()
     # contents list
+    page.goto(f"{url}/app/#page/contents-block")
     page.locator("#contents-add summary").click()
     page.get_by_label("What's the item?").fill("Coffee machine")
     page.get_by_label("Room", exact=True).select_option("Kitchen")
@@ -953,7 +997,7 @@ def test_v019_christmas_kit_garden_meters_documents_contents_fridge_week(base_ur
     page.get_by_role("button", name="Have Chicken fajitas tomorrow").click()
     page.locator("#toast").filter(has_text="tomorrow's dinner").wait_for()
     # Settings: phone access and the Google sign-in file are there
-    page.goto(f"{url}/app/#settings")
+    page.goto(f"{url}/app/#settings?sec=phone-access")
     page.locator("#phone-access summary").click()
     page.locator("#phone-access-status").filter(has_text=re.compile(".")).wait_for()
     # the weekly sheet
@@ -989,7 +1033,7 @@ def test_v020_brain_dump_letter_freezer_boxes_guests_broken_routines(base_url, b
     page.locator("#dump-review h3").filter(has_text="Oakfield Primary School").wait_for()
     assert page.get_by_role("checkbox", name="Pay £8.50 to Oakfield Primary School (ParentPay)", exact=True).is_checked()
     page.get_by_role("button", name="Close").last.click()
-    page.goto(f"{url}/app/#home")
+    page.goto(f"{url}/app/#page/freezer-block")
     # freezer
     page.locator("#freezer-list li").first.wait_for()
     page.get_by_role("button", name="Used one portion of Spaghetti bolognese").click()
@@ -999,14 +1043,17 @@ def test_v020_brain_dump_letter_freezer_boxes_guests_broken_routines(base_url, b
     page.get_by_role("button", name="Add to the freezer list").click()
     page.locator("#freezer-list").filter(has_text="Leek soup").wait_for()
     # boxes
+    page.goto(f"{url}/app/#page/boxes-block")
     page.get_by_label("Find something in a box").fill("where are the christmas lights")
     page.get_by_role("button", name="Find it").click()
     page.locator("#boxes-answer").filter(has_text="box 1").wait_for()
     # guests
+    page.goto(f"{url}/app/#page/guests-block")
     page.locator("#guests-summary").filter(has_text="Grandma Pat").wait_for()
     page.get_by_role("button", name="Show Wi-Fi on the display").click()
     page.locator("#toast").filter(has_text="3 days").wait_for()
     # something's broken
+    page.goto(f"{url}/app/#page/broken-block")
     page.get_by_label("What's broken?").fill("kettle")
     page.get_by_role("button", name="Look it up").click()
     page.locator("#broken-result").filter(has_text="full refund").wait_for()
@@ -1014,7 +1061,7 @@ def test_v020_brain_dump_letter_freezer_boxes_guests_broken_routines(base_url, b
     page.get_by_role("button", name="Write to the shop about the Russell Hobbs kettle").click()
     page.locator("#toast").filter(has_text="Gmail drafts").wait_for()
     # the box page
-    page.goto(f"{url}/app/#home")
+    page.goto(f"{url}/app/#page/boxes-block")
     page.get_by_role("link", name="Open box 1, Christmas decorations").click()
     page.get_by_role("heading", level=1, name="Box 1: Christmas decorations").wait_for()
     page.get_by_role("button", name="Took Wreath out of the box").click()
@@ -1026,12 +1073,13 @@ def test_v020_brain_dump_letter_freezer_boxes_guests_broken_routines(base_url, b
     page.locator("#gw-qr svg").wait_for()
     assert page.locator("#gw-ssid").inner_text() == "Apple-Home"
     # Settings: the Tomorrow message
-    page.goto(f"{url}/app/#settings")
+    page.goto(f"{url}/app/#settings?sec=tomorrow-setup")
     page.locator("#tomorrow-setup summary").click()
     page.locator("#tm-preview").filter(has_text=re.compile(".")).wait_for()
     page.get_by_role("button", name="Save Tomorrow message").click()
     page.locator("#toast").filter(has_text="Saved").wait_for()
     # Settings: work hours (each grown-up's own; a night shift runs into the next morning)
+    page.goto(f"{url}/app/#page/workhours")
     page.locator("#wh-summary").filter(has_text="Mon to Thu 08:30-17:30").wait_for()
     page.get_by_role("button", name="Add hours on Saturday").click()
     assert page.get_by_label("Start (Saturday)").input_value() == "09:00"
@@ -1066,7 +1114,7 @@ def test_v022_radio_settings_and_programmes(base_url, browser):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     _sign_in(page, url)
-    page.goto(f"{url}/app/#settings")
+    page.goto(f"{url}/app/#page/radio-settings")
     page.locator("#radio-set-shows li").filter(has_text="Commute home").wait_for()
     assert page.get_by_label("Redirect URI for Spotify").input_value().endswith("/radio/spotify/callback")
     page.get_by_label("News topics you're interested in").fill("Milton Keynes, NHS")
@@ -1118,21 +1166,22 @@ def test_v024_search_opens_screens_settings_and_the_households_things(base_url, 
     _sign_in(page, url)
 
     def search(q):
-        page.get_by_role("button", name="Search", exact=True).click()
-        box = page.get_by_label("What are you looking for?")
+        page.get_by_role("button", name="Search or ask Life OS").first.click()
+        box = page.get_by_label("What are you looking for, or what do you want to ask?")
         box.fill(q)
         page.locator("#search-status").filter(has_text="found").wait_for()
 
     search("backups")
     page.locator("#search-results").get_by_role("button", name=re.compile(r"^Backups")).click()
-    page.wait_for_function("document.activeElement && document.activeElement.id === 'backups-title'")
-    assert page.url.endswith("#settings")
+    page.wait_for_function("document.activeElement && document.activeElement.id === 'page-title'")
+    assert page.url.endswith("#page/backups") and page.locator("#page-title").inner_text() == "Backups"
 
     search("leo passport")
     docs = page.get_by_role("region", name="Documents")
     docs.get_by_role("button", name=re.compile(r"^Leo's passport")).click()
-    page.wait_for_function("document.activeElement && document.activeElement.id === 'docs-title'")
-    assert page.url.endswith("#home") and page.locator("#docs-block").is_visible()
+    page.locator("#docs-block").wait_for()
+    page.wait_for_function("document.activeElement && document.activeElement.id === 'page-title'")
+    assert page.url.endswith("#page/docs-block") and page.locator("#page-title").inner_text() == "Documents"
 
     search("move server")  # a section inside Settings opens itself
     page.locator("#search-results").get_by_role("button", name=re.compile(r"^Move Life OS to a server")).click()
@@ -1141,8 +1190,51 @@ def test_v024_search_opens_screens_settings_and_the_households_things(base_url, 
 
     page.keyboard.press("Control+k")
     assert page.locator("#search-dialog").is_visible()
-    page.get_by_label("What are you looking for?").fill("christmas lights")
+    page.get_by_label("What are you looking for, or what do you want to ask?").fill("christmas lights")
     page.get_by_role("region", name="Boxes").get_by_role("button", name=re.compile(r"^Christmas decorations")).click()
     page.wait_for_url(re.compile(r"/app/box\.html\?id="))
     assert not errors
+    ctx.close()
+
+
+def test_v026_android_layout_tabs_pages_back_and_ask(base_url, browser):
+    """v0.26 on a phone: four tabs, Home as tiles and short pages, Settings as a list, Back goes up a level, old
+    links still land in the right place, and the same top bar searches or asks."""
+    url, svc = base_url
+    ctx, page = _phone(browser)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _sign_in(page, url)
+    assert [a.inner_text().strip() for a in page.locator("#tabbar a").all()] == ["Today", "To-do", "Lists", "Home"]
+    screen = page.viewport_size["height"]
+    for route, most in [("home", 2), ("settings", 3), ("home/house", 1.5), ("page/display-block", 1.2)]:
+        page.goto(f"{url}/app/#{route}")
+        page.wait_for_timeout(800)
+        assert page.evaluate("document.documentElement.scrollHeight") < screen * most, route  # short pages
+        assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0, route  # nothing spills sideways
+    # Opened straight from a link: Back goes up a level (feature -> its group -> Home)
+    page.goto(f"{url}/app/#page/freezer-block")
+    page.get_by_role("heading", level=1, name="Freezer").wait_for()
+    assert page.locator("#tabbar a[aria-current=page]").inner_text().strip() == "Home"
+    page.get_by_role("button", name="Back").click()
+    page.wait_for_url(re.compile("#home/info$"))
+    page.get_by_role("link", name=re.compile("^Freezer")).wait_for()
+    # Older links from notifications keep working
+    page.goto(f"{url}/app/#tasks?sec=meals")
+    page.locator("#sec-meals").wait_for()
+    assert page.locator("#tabbar a[aria-current=page]").inner_text().strip() == "Lists"
+    page.goto(f"{url}/app/#settings?sec=computer")
+    page.get_by_role("heading", level=1, name="Updates and this computer").wait_for()
+    page.goto(f"{url}/app/#tasks?sec=money")
+    page.get_by_role("heading", level=1, name="Money").wait_for()
+    # A question in the top bar goes to Ask
+    page.goto(f"{url}/app/#today")
+    page.get_by_role("button", name="Search or ask Life OS").first.click()
+    page.get_by_label("What are you looking for, or what do you want to ask?").fill("anything in the calendar for tomorrow?")
+    first = page.locator("#search-results section").first
+    first.get_by_role("button", name=re.compile("^Ask: ")).click()
+    page.wait_for_url(re.compile("#ask$"))
+    page.locator("#chat .msg.me").filter(has_text="anything in the calendar for tomorrow?").wait_for()
+    page.locator("#chat .msg.ai:not(.thinking)").last.wait_for()
+    assert not errors, errors
     ctx.close()

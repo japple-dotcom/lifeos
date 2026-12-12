@@ -256,45 +256,62 @@
   const state = { me: null, people: [], lists: [], currentList: prefs.get("list", "Shopping"),
     listOwner: prefs.get("listOwner", "shared"), chatLoaded: false, sec: prefs.get("sec", "todo"),
     todos: [], todoFilter: prefs.get("todoFilter", "all") };
-  const views = ["login", "today", "ask", "tasks", "home", "settings"];
-  const loaders = { today: loadToday, ask: loadAsk, tasks: () => showSec(state.sec), home: loadHome, settings: loadSettings };
+  const views = ["login", "today", "ask", "tasks", "lists", "home", "settings"];
+  // v0.26: To-do and Lists are two tabs over the old To-do screen's sections; Money and Renewals open from Home
+  const TASK_SECS = ["todo", "predicted", "week", "projects"], LIST_SECS = ["lists", "meals"];
+  const loaders = { today: loadToday, ask: loadAsk, tasks: () => showSec(state.sec), lists: () => showSec(state.sec),
+    home: loadHome, settings: loadSettings };
+  const Shell = window.LifeOSShell;
 
+  // Routes: #today #ask #tasks[/<id>][?sec=] #lists[?sec=&list=] #home[/<group>] #page/<id> #settings.
+  // Older links (notifications, saved links) keep working: #tasks?sec=lists|meals|money|renewals, #settings?sec=<id>.
   function route() {
     const raw = location.hash.replace(/^#/, "");
     const [path, query] = raw.split("?");
-    const [name, sub] = path.split("/");
-    const view = views.includes(name) && name !== "login" ? name : "today";
+    let [name, sub] = path.split("/");
     if (!state.me) return showLogin();
     // A link inside a dialog (like "Open it") moves on: close it without sending focus back
     document.querySelectorAll("dialog[open]").forEach((d) => { dialogOpener = null; d.close(); });
-    if (view === "tasks" && sub) { state.focusTodo = decodeURIComponent(sub); state.sec = "todo"; }
     const q = new URLSearchParams(query || "");
-    if (view === "tasks" && q.get("sec")) state.sec = q.get("sec");
-    if (view === "tasks" && q.get("list")) {  // a list item found by Search: open that list
+    let page = "", group = "", jump = "";
+    const sec = q.get("sec") || "";
+    if (name === "tasks" && LIST_SECS.includes(sec)) name = "lists";
+    if (name === "tasks" && ["money", "renewals"].includes(sec)) { name = "page"; sub = "sec-" + sec; }
+    if (name === "settings" && (sec || q.get("google"))) {
+      jump = sec || "google";
+      page = Shell.pageOf(jump);
+      if (page === jump) jump = "";
+    }
+    if (name === "page") page = Shell.pageOf(decodeURIComponent(sub || ""));
+    if (name === "home" && sub) group = sub;
+    const view = page ? Shell.viewOf(page) : views.includes(name) && name !== "login" ? name : "today";
+    if (name === "tasks" && sub) { state.focusTodo = decodeURIComponent(sub); state.sec = "todo"; }
+    else if (view === "tasks" && page) state.sec = page.replace(/^sec-/, "");
+    else if (view === "tasks") state.sec = TASK_SECS.includes(sec) ? sec : TASK_SECS.includes(state.sec) ? state.sec : "todo";
+    if (view === "lists") state.sec = LIST_SECS.includes(sec) ? sec : LIST_SECS.includes(state.sec) ? state.sec : "lists";
+    if (view === "lists" && q.get("list")) {  // a list item found by Search: open that list
       state.currentList = q.get("list"); state.listOwner = q.get("owner") === "mine" ? "mine" : "shared";
     }
-    if (view !== "tasks") setShopMode(false);
-    show(view);
-    if (query && view === "settings") handleGoogleReturn(new URLSearchParams(query));
+    if (view !== "lists") setShopMode(false);
+    show(view, { page, group });
+    if (query && view === "settings") handleGoogleReturn(q);
     if (view === "tasks" && q.get("agenda")) setTimeout(() => openAgenda(null), 400);
-    if (view === "settings" && q.get("sec")) setTimeout(() => { const t = document.getElementById(q.get("sec")); if (t) t.scrollIntoView({ block: "start" }); }, 300);
+    if (jump) setTimeout(() => { const t = document.getElementById(jump); if (t) t.scrollIntoView({ block: "start" }); }, 300);
     if (loaders[view]) loaders[view]();
   }
 
-  function show(view) {
+  function show(view, where = {}) {
     for (const v of views) $("#view-" + v).hidden = v !== view;
     const signedIn = view !== "login";
+    const was = document.activeElement;
+    const { title, barred } = Shell.apply(view, where);
     $("#tabbar").hidden = !signedIn;
-    $("#topbar").hidden = !signedIn;
-    $("#fab-add").hidden = !signedIn || view === "ask" || view === "settings";
-    document.querySelectorAll("#tabbar a").forEach((a) => {
-      if (a.dataset.tab === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-    });
-    const h1 = $("#view-" + view + " h1");
-    document.title = `${h1 ? h1.textContent : "Life OS"} · Life OS`;
-    // Move focus to the new screen's heading so screen readers announce it.
-    if (h1 && document.activeElement && document.activeElement.closest("#tabbar")) {
-      h1.setAttribute("tabindex", "-1"); h1.focus({ preventScroll: false });
+    $("#fab-add").hidden = !signedIn || !["today", "tasks"].includes(view) || !!where.page;
+    const h1 = barred ? $("#page-title") : $("#view-" + view + " h1");
+    document.title = `${title || (h1 ? h1.textContent : "") || "Life OS"} · Life OS`;
+    // Move focus to the new screen's heading so screen readers announce it (after a tap on a tab, a row or Back).
+    if (h1 && was && (was.closest("#tabbar, .rows, .tiles, #pagebar, #topbar") || barred)) {
+      h1.setAttribute("tabindex", "-1"); h1.focus({ preventScroll: true });
     }
     window.scrollTo(0, 0);
   }
@@ -403,7 +420,7 @@
     const dl = $("#dinner-line");
     dl.replaceChildren(data.dinner
       ? document.createTextNode(`Dinner tonight: ${data.dinner}`)
-      : el("a", { href: "#tasks", text: "No dinner planned tonight. Plan this week's dinners" }));
+      : el("a", { href: "#lists?sec=meals", text: "No dinner planned tonight. Plan this week's dinners" }));
 
     // Next up: the few jobs worth doing next, each with its main action
     const nu = (data.next_up || []).filter((n) => !ticked(n.id));
@@ -414,10 +431,10 @@
       li.append(el("div", { class: "row" },
         el("button", { type: "button", class: "done-btn", "aria-label": `Mark done: ${n.title}`, title: `Mark done: ${n.title}`,
           onclick: (ev) => completeWithUndo({ id: n.id, list: n.list, title: n.title }, li, loadToday, ev.detail === 0) }, CHECK()),
-        el("div", { class: "grow" }, el("strong", { text: n.title }),
+        el("div", { class: "grow" }, el("span", { class: "nextup-title", text: n.title }),
           n.next_action ? el("div", { class: "next", text: `Next: ${n.next_action}` }) : null,
-          due ? el("div", { class: n.days < 0 ? "tag-overdue" : "meta", text: due }) : null)),
-        el("a", { class: "btn btn-secondary btn-small nextup-go", href: `#tasks/${encodeURIComponent(n.id)}`, text: n.action, "aria-label": `${n.action}: ${n.title}` }));
+          due ? el("div", { class: n.days < 0 ? "tag-overdue" : "meta", text: due }) : null),
+        el("a", { class: "btn btn-tonal btn-small nextup-go", href: `#tasks/${encodeURIComponent(n.id)}`, text: n.action, "aria-label": `${n.action}: ${n.title}` })));
       return li;
     }));
 
@@ -532,7 +549,7 @@
     if (name !== "lists") setShopMode(false);
     state.sec = name; prefs.set("sec", name);
     document.querySelectorAll(".segmented button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sec === name)));
-    document.querySelectorAll("#view-tasks .sec").forEach((d) => { d.hidden = d.id !== `sec-${name}`; });
+    document.querySelectorAll("#view-tasks .sec, #view-lists .sec").forEach((d) => { d.hidden = d.id !== `sec-${name}`; });
     SECTIONS[name]();
   }
   document.querySelectorAll(".segmented button").forEach((b) => b.addEventListener("click", () => showSec(b.dataset.sec)));
@@ -555,22 +572,48 @@
     return `For ${p ? p.name : w}`;
   }
 
+  // v0.26: one compact row (tick, title, one line of detail, what's waiting on you); tap it for the rest
+  const openTodos = new Set();
+  function todoStatus(t) {
+    const sol = t.solution;
+    if (t.request && !["cancelled", "drafted"].includes(t.request.status)) return { text: t.request.status === "replied" ? "Reply in" : "Waiting on a reply", you: t.request.status === "replied" };
+    if (t.quotes && t.quotes.length > 1) return { text: `Quotes from ${t.quotes.length} firms`, you: true };
+    if (!sol || sol.status === "error") return null;
+    if (sol.status === "working") return { text: "Working it out…", you: false };
+    if (sol.kind === "question") return { text: "Quick question", you: true };
+    if (sol.kind === "buy") return { text: "Options to buy", you: true };
+    if (sol.kind === "arrange") return { text: "Ready to arrange", you: true };
+    return { text: "Suggestion ready", you: false };
+  }
   function todoItem(t, reload) {
     const label = `Mark done: ${t.title}`;
     const pr = PRIORITY[t.priority];
     const bits = [t.project ? `Project: ${t.project}` : t.category, effortWords(t.effort_min), repeatWords(t.recurrence || ""), whoName(t.who)].filter(Boolean);
     const due = dueWords(t);
-    const li = el("li", { class: `todo p${t.priority}`, "data-id": t.id });
+    const st = todoStatus(t);
+    const panelId = `todo-panel-${t.id}`;
+    const open = openTodos.has(t.id);
+    const li = el("li", { class: `todo p${t.priority}${open ? " open" : ""}`, "data-id": t.id });
+    const panel = el("div", { class: "todo-panel", id: panelId, hidden: !open },
+      t.next_action ? el("div", { class: "next", text: `Next: ${t.next_action}` }) : null,
+      bits.length ? el("div", { class: "meta", text: bits.join(" · ") }) : null,
+      solutionBlock(t, reload), moreMenu(t, reload));
+    const toggle = el("button", { type: "button", class: "todo-open", "aria-expanded": String(open), "aria-controls": panelId,
+      onclick: () => {
+        const now = panel.hidden;
+        panel.hidden = !now; toggle.setAttribute("aria-expanded", String(now)); li.classList.toggle("open", now);
+        if (now) openTodos.add(t.id); else openTodos.delete(t.id);
+      } },
+      el("span", { class: "todo-title" }, pr ? el("span", { class: `badge b${t.priority}`, text: pr }) : null, el("span", { class: "todo-name", text: t.title }),
+        t.quick ? el("span", { class: "badge quick", text: "Quick" }) : null),
+      el("span", { class: "todo-meta" },
+        due ? el("span", { class: t.days < 0 ? "tag-overdue" : "", text: due }) : null,
+        !due && bits[0] ? el("span", { text: bits[0] }) : null,
+        st ? el("span", { class: `todo-chip${st.you ? " you" : ""}`, text: st.text }) : null));
     li.append(el("div", { class: "row" },
       el("button", { type: "button", class: "done-btn", "aria-label": label, title: label,
         onclick: (ev) => completeWithUndo(t, li, reload, ev.detail === 0) }, CHECK()),
-      el("div", { class: "grow" },
-        el("div", { class: "todo-title" }, pr ? el("span", { class: `badge b${t.priority}`, text: pr }) : null, el("span", { text: t.title }),
-          t.quick ? el("span", { class: "badge quick", text: "Quick" }) : null),
-        t.next_action ? el("div", { class: "next", text: `Next: ${t.next_action}` }) : null,
-        due ? el("div", { class: t.days < 0 ? "tag-overdue" : "meta", text: due }) : null,
-        el("div", { class: "meta", text: bits.join(" · ") }))),
-      solutionBlock(t, reload), moreMenu(t, reload));
+      toggle), panel);
     return li;
   }
 
@@ -1042,6 +1085,8 @@
       li = document.querySelector(`#todo-groups li[data-id="${CSS.escape(id)}"]`);
     }
     if (!li) { toast("That job has been ticked off or moved."); return; }
+    const tg = li.querySelector(".todo-open");  // opened from a notification: show the whole job
+    if (tg && tg.getAttribute("aria-expanded") === "false") tg.click();
     li.classList.add("highlight");
     li.setAttribute("tabindex", "-1");
     li.scrollIntoView({ block: "center" });
@@ -1322,16 +1367,27 @@
     m.scrollIntoView({ block: "end", behavior: "smooth" });
     return m;
   }
-  async function loadAsk() {
-    if (state.chatLoaded) return;
+  let askLoading = null;
+  function loadAsk() {
+    if (state.chatLoaded && askLoading) return askLoading;
     state.chatLoaded = true;
-    try {
-      const { turns } = await api("/api/conversation");
-      chat.replaceChildren();
-      for (const t of turns) addMsg(t.role === "user" ? "You" : "Life OS", t.text, t.role === "user" ? "me" : "ai");
-      $("#suggestions").hidden = turns.length > 0;
-      $("#new-chat").hidden = turns.length === 0;
-    } catch (e) { if (e instanceof AuthError) showLogin(); }
+    askLoading = (async () => {
+      try {
+        const { turns } = await api("/api/conversation");
+        chat.replaceChildren();
+        for (const t of turns) addMsg(t.role === "user" ? "You" : "Life OS", t.text, t.role === "user" ? "me" : "ai");
+        $("#suggestions").hidden = turns.length > 0;
+        $("#new-chat").hidden = turns.length === 0;
+      } catch (e) { if (e instanceof AuthError) showLogin(); }
+    })();
+    return askLoading;
+  }
+  // v0.26: "Search or ask" at the top: ask straight from there
+  async function askNow(text) {
+    if (location.hash !== "#ask") location.hash = "#ask";
+    await new Promise((r) => setTimeout(r, 0));
+    await loadAsk();
+    send(text);
   }
   $("#new-chat").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
     await api("/api/conversation/reset", { method: "POST" });
@@ -2822,7 +2878,7 @@
   }
   window.addEventListener("hashchange", () => { if (location.hash === "#add") { takeShared(); openShared(); } });
 
-  window.LifeOS = { $, el, api, toast, busy, openDialog, AuthError, shortDate, prefs, attachments, loadMeals, localIso };
+  window.LifeOS = { $, el, api, toast, busy, openDialog, AuthError, shortDate, prefs, attachments, loadMeals, localIso, askNow };
 
   // A one-time sign-in link from the QR code on the Life OS computer: sign this phone in, then tidy the address
   async function takeJoin() {
@@ -2846,6 +2902,7 @@
     try {
       const me = await api("/api/me");
       state.me = me; state.people = me.people;
+      Shell.setMe(me);
       setBadge(me.ai);
       route();
       openShared();

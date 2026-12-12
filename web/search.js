@@ -6,11 +6,12 @@
   const L = window.LifeOS;
   if (!L) return;
   const { $, el, api, openDialog, toast } = L;
+  const Shell = window.LifeOSShell;
   const dialog = $("#search-dialog"), opener = $("#search-open"), input = $("#search-q");
   const out = $("#search-results"), status = $("#search-status");
   if (!dialog || !opener || !input) return;
 
-  const SCREENS = ["today", "tasks", "home", "settings", "ask"];
+  const SCREENS = ["today", "tasks", "lists", "home", "settings", "ask"];
   const PLACES_SHOWN = 6;
   // Quick actions: the same buttons the screens have
   const ACTIONS = [
@@ -45,7 +46,7 @@
       if (!view) continue;
       const screen = text(view.querySelector("h1")) || route;
       add({ title: screen, detail: "Screen", route, words: "" });
-      if (route === "tasks") {
+      if (route === "tasks" || route === "lists") {
         view.querySelectorAll(".segmented button[data-sec]").forEach((b) =>
           add({ title: text(b), detail: `${screen} screen`, route, sec: b.dataset.sec, words: "" }));
       }
@@ -71,9 +72,9 @@
   const visible = (node) => !!node && node.getClientRects().length > 0;
   function nudge(node) {
     // A part of the To-do screen that's in another section: switch to it. A closed section: open it.
-    const sec = node.closest("#view-tasks .sec");
-    if (sec && sec.hidden) {
-      const b = document.querySelector(`#view-tasks .segmented button[data-sec="${sec.id.replace(/^sec-/, "")}"]`);
+    const sec = node.closest("#view-tasks .sec, #view-lists .sec");
+    if (sec && sec.hidden && !sec.classList.contains("feature")) {
+      const b = document.querySelector(`.view .segmented button[data-sec="${sec.id.replace(/^sec-/, "")}"]`);
       if (b) b.click();
     }
     for (let d = node.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
@@ -88,6 +89,9 @@
     return null;
   }
   function land(node) {
+    // v0.26: a part's own title is the page's title now: land on that
+    const page = node.closest(".feature.current");
+    if (page && node.tagName === "H2" && node === page.querySelector("h2")) node = $("#page-title");
     const focusable = node.tagName === "DETAILS" ? node.querySelector("summary") : node;
     if (focusable === node && !node.hasAttribute("tabindex")) node.setAttribute("tabindex", "-1");
     node.scrollIntoView({ block: "start" });
@@ -106,12 +110,15 @@
       if (r.href.startsWith("#")) hashGo(r.href); else location.href = r.href;
       return;
     }
-    const current = location.hash.replace(/^#/, "").split(/[/?]/)[0] || "today";
-    if (r.sec) hashGo(`#tasks?sec=${r.sec}`);
-    else if (current !== r.route) location.hash = "#" + r.route;
+    // v0.26: each part of Home and Settings is its own page; Lists has its own tab
+    const node0 = r.target ? document.getElementById(r.target) : null;
+    if (r.sec) hashGo(["lists", "meals"].includes(r.sec) ? `#lists?sec=${r.sec}` : `#tasks?sec=${r.sec}`);
+    else if (node0) hashGo(Shell.routeFor(node0));
+    else hashGo("#" + r.route);
     if (!r.target) {
-      const h1 = $(`#view-${r.route} h1`);
-      if (h1) { await new Promise((res) => setTimeout(res, 50)); h1.setAttribute("tabindex", "-1"); h1.focus(); }
+      await new Promise((res) => setTimeout(res, 50));
+      const h1 = $("#pagebar").hidden ? $(`#view-${r.route} h1`) : $("#page-title");
+      if (h1) { h1.setAttribute("tabindex", "-1"); h1.focus(); }
       return;
     }
     const node = await waitFor(r.target);
@@ -139,7 +146,15 @@
     const local = places().map((p) => ({ ...p, n: score(ws, p.title, p.detail, p.words) })).filter((p) => p.n)
       .sort((a, b) => b.n - a.n);
     const parts = local.length ? [group("Screens and settings", local.slice(0, PLACES_SHOWN), Math.max(0, local.length - PLACES_SHOWN))] : [];
-    out.replaceChildren(...parts);
+    // v0.26: the same box asks Life OS (first for a question, last for a word or two)
+    const asked = q.trim();
+    const ask = L.askNow && asked.length > 2 ? el("section", { "aria-labelledby": "search-g-ask" }, el("h3", { id: "search-g-ask", text: "Ask Life OS" }),
+      el("ul", { class: "list compact", "aria-labelledby": "search-g-ask" }, el("li", {},
+        el("button", { type: "button", class: "search-hit search-ask", onclick: () => { dialog.close(); L.askNow(asked); } },
+          el("strong", { text: `Ask: “${asked}”` }), el("span", { class: "meta", text: "Life OS answers in Ask" }))))) : null;
+    const askFirst = ws.length >= 3 || asked.includes("?");
+    const withAsk = (groups) => (ask ? (askFirst ? [ask, ...groups] : [...groups, ask]) : groups);
+    out.replaceChildren(...withAsk(parts));
     let data = { groups: [], count: 0 }, note = "";
     try {
       data = await api(`/api/search?q=${encodeURIComponent(q.trim().slice(0, 60))}`, { timeout: 15000 });
@@ -147,13 +162,13 @@
       note = " Your own things can't be searched just now (Life OS can't be reached).";
     }
     if (mine !== seq) return; // a newer search has started
-    out.replaceChildren(...parts, ...data.groups.map((g) => group(g.label, g.items, g.more)));
+    out.replaceChildren(...withAsk([...parts, ...data.groups.map((g) => group(g.label, g.items, g.more))]));
     const total = Math.min(local.length, PLACES_SHOWN) + data.count;
     status.textContent = (total ? `${total} found for “${q.trim()}”.` : `Nothing found for “${q.trim()}”. Try a different word.`) + note;
   }
 
   function open() {
-    if ($("#topbar").hidden) return; // signed out
+    if ($("#tabbar").hidden) return; // signed out
     openDialog(dialog, opener);
     input.focus();
     input.select();

@@ -13,7 +13,7 @@ through a fixed set of tools, under a safety policy that makes money, messages a
 - Tests: pytest; Playwright + Chrome for `tests/test_e2e_browser.py` (skipped if not installed).
 
 Front end v0.18-v0.22: new screens live in `web/more.js` (v0.18), `web/extra.js` (v0.19), `web/next.js` (v0.20)
-and `web/radio.js` (v0.22),
+and `web/radio.js` (v0.22) (v0.26: navigation and pages in `web/shell.js`, see UI patterns),
 which app.js calls through `hook(name, data)` after Today, Home, Settings and Cars load (helpers shared as
 `window.LifeOS`, including `attachments` and `loadMeals`; extra.js shares `shrink(file, max)` for photos).
 Printable/stand-alone pages: `sitter`, `week`, `box` (opened by a box label's QR), `labels`, `guest` (`.html|.js`,
@@ -287,6 +287,19 @@ behind tunnel `lifeos-server` / VPC service 01a257d0-42cc-7721-a2a5-003c998b3c30
 (moved). Details and revert steps: docs/server.md.
 
 ## UI patterns (web/app.js)
+
+- v0.26 layout (`web/shell.js`, loaded before app.js; Material 3 Expressive patterns, design layer at the end of
+  styles.css): four tabs (#today #tasks #lists #home), a "Search or ask" bar + the person's initial (-> #settings) on
+  tab screens, a page bar (arrow up a level, title h1 #page-title, search) on everything else (#ask, #settings,
+  #home/<group>, #page/<id>). A page = one existing part shown alone: direct child sections with an id of #view-home and
+  #view-settings (class `feature`, not `hub-keep`) plus #sec-money/#sec-renewals; the view gets `mode-hub|mode-group|
+  mode-page`. Nothing moves and each part keeps its own `hidden` (hidden parts aren't listed; To-do `.sec`s are).
+  HOME_GROUPS/SETTINGS_GROUPS in shell.js say what's listed where: a new Home or Settings part needs an id and an entry
+  there. Old links still work (#tasks?sec=lists|meals -> #lists, money|renewals -> #page/sec-*, #settings?sec=<id> ->
+  that id's page). Each history entry records where it came from (`history.state.lifeosFrom`); the arrow goes back
+  when that is the parent, else to the parent. To-do rows are one line (`.todo-open`, aria-expanded) with the rest in
+  `.todo-panel`; `openTodos` keeps rows open across reloads. Search (search.js) jumps with `Shell.routeFor(node)` and
+  offers "Ask: ..." (LifeOS.askNow). Browser tests: `_home(page, tile, row)`, `_settings(page, row)`, `_expand_todos`.
 
 - Dialogs are native `<dialog>` with `openDialog(d, opener)`; closing returns focus to the opener; route changes
   close open dialogs. Buttons inside need distinct accessible names (tests use exact role/name lookups).

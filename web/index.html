@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" class="app">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -202,10 +202,10 @@
 
   <dialog id="search-dialog" class="sheet search-sheet" aria-labelledby="search-title">
     <div class="stack">
-      <h2 id="search-title">Search Life OS</h2>
+      <h2 id="search-title">Search or ask Life OS</h2>
       <form id="search-form" role="search" aria-label="Life OS" novalidate>
         <div class="field">
-          <label for="search-q">What are you looking for?</label>
+          <label for="search-q">What are you looking for, or what do you want to ask?</label>
           <p class="hint" id="search-hint">Screens, settings and your own things: to-dos, shopping, renewals, dinners, documents, boxes, the freezer and more.</p>
           <input id="search-q" type="search" autocomplete="off" enterkeyhint="search" aria-describedby="search-hint" aria-controls="search-results" placeholder="For example: passport, bins, Wi-Fi">
         </div>
@@ -217,11 +217,13 @@
   </dialog>
 
   <header class="topbar" id="topbar" hidden>
-    <span class="brand"><svg aria-hidden="true" viewBox="0 0 24 24" class="brand-mark"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="m9 14.5 2.2 2.2L15.5 12"/></svg>Life OS</span>
-    <span class="topbar-end">
-      <button type="button" class="btn btn-icon topbar-search" id="search-open" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search</span></button>
-      <span class="ai-badge" id="ai-badge"></span>
-    </span>
+    <button type="button" class="searchbar" id="search-open" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search or ask Life OS</span></button>
+    <a class="avatar" id="me-avatar" href="#settings" aria-label="Settings"><span id="me-initial" aria-hidden="true"></span></a>
+  </header>
+  <header class="pagebar" id="pagebar" hidden>
+    <button type="button" class="icon-btn" id="page-back" aria-label="Back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H5M11 5.5 4.5 12l6.5 6.5"/></svg></button>
+    <h1 class="pagebar-title" id="page-title" tabindex="-1"></h1>
+    <button type="button" class="icon-btn" id="page-search" aria-label="Search or ask Life OS"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
   </header>
 
   <p id="outbox-banner" class="outbox-banner" role="status" hidden></p>
@@ -291,39 +293,25 @@
     <section id="view-today" class="view" aria-labelledby="today-title" hidden>
       <h1 id="today-title">Today</h1>
       <p class="lead" id="today-date"></p>
-      <div class="btn-row today-quick">
-        <button type="button" class="btn btn-secondary btn-small" id="today-dump">Brain dump</button>
-        <button type="button" class="btn btn-secondary btn-small" id="today-letter">Snap a letter</button>
-        <button type="button" class="btn btn-secondary btn-small" id="today-radio">Radio</button>
+      <div class="chip-row today-quick" role="group" aria-label="Quick actions">
+        <a class="chip-btn" href="#ask">Ask</a>
+        <button type="button" class="chip-btn" id="today-dump">Brain dump</button>
+        <button type="button" class="chip-btn" id="today-letter">Snap a letter</button>
+        <button type="button" class="chip-btn" id="today-radio">Radio</button>
       </div>
       <p class="notice" id="radio-today" role="status" hidden></p>
       <div id="today-warnings"></div>
       <p class="notice bins-note" id="bins-tonight" role="status" hidden></p>
       <p class="notice bins-note" id="kit-tomorrow" role="status" hidden></p>
       <p class="xmas-line" id="xmas-today" hidden><a href="#home" id="xmas-today-link"></a></p>
-      <section class="block card brief" aria-labelledby="brief-title" id="brief-block" hidden>
-        <h2 id="brief-title">Latest briefing</h2>
-        <p class="meta" id="brief-meta"></p>
-        <div id="brief-text" class="brief-text"></div>
-      </section>
-      <p class="dinner-line" id="dinner-line"></p>
-      <section class="block card stack" id="rate-block" aria-labelledby="rate-title" hidden>
-        <h2 id="rate-title">How was dinner?</h2>
-        <p id="rate-text"></p>
-        <div class="btn-row">
-          <button type="button" class="btn btn-secondary" id="rate-up">Loved it</button>
-          <button type="button" class="btn btn-secondary" id="rate-down">Not again</button>
-          <button type="button" class="btn btn-secondary" id="rate-skip">Skip</button>
-        </div>
+      <section class="block" aria-labelledby="approvals-title" id="approvals-block" hidden>
+        <h2 id="approvals-title">Needs your OK</h2>
+        <ul class="list" id="approvals-list"></ul>
       </section>
       <section class="block card stack" id="cc-today-block" aria-labelledby="cc-today-title" hidden>
         <h2 id="cc-today-title">Childcare needed</h2>
         <ul class="list compact" id="cc-today"></ul>
         <a class="btn btn-secondary btn-block" href="#tasks?sec=week">Sort it</a>
-      </section>
-      <section class="block" aria-labelledby="approvals-title" id="approvals-block" hidden>
-        <h2 id="approvals-title">Needs your OK</h2>
-        <ul class="list" id="approvals-list"></ul>
       </section>
       <section class="block card stack getting-started" id="setup-card" aria-labelledby="setup-card-title" hidden>
         <div class="row">
@@ -338,6 +326,10 @@
         <h2 id="nextup-title">Next up</h2>
         <ul class="list" id="nextup-list"></ul>
       </section>
+      <section class="block" aria-labelledby="due-title" id="due-block">
+        <h2 id="due-title">Due today</h2>
+        <ul class="list" id="due-list"></ul>
+      </section>
       <section class="block" aria-labelledby="events-title">
         <h2 id="events-title">Calendar</h2>
         <ul class="list" id="events-list"></ul>
@@ -346,9 +338,15 @@
         <h2 id="parcels-title">Parcels</h2>
         <ul class="list" id="parcels-list"></ul>
       </section>
-      <section class="block" aria-labelledby="due-title" id="due-block">
-        <h2 id="due-title">Due today</h2>
-        <ul class="list" id="due-list"></ul>
+      <p class="dinner-line" id="dinner-line"></p>
+      <section class="block card stack" id="rate-block" aria-labelledby="rate-title" hidden>
+        <h2 id="rate-title">How was dinner?</h2>
+        <p id="rate-text"></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="rate-up">Loved it</button>
+          <button type="button" class="btn btn-secondary" id="rate-down">Not again</button>
+          <button type="button" class="btn btn-secondary" id="rate-skip">Skip</button>
+        </div>
       </section>
       <section class="block" aria-labelledby="waiting-title" id="waiting-block" hidden>
         <h2 id="waiting-title">Waiting on</h2>
@@ -358,13 +356,17 @@
         <h2 id="renewals-soon-title">Coming up</h2>
         <ul class="list compact" id="renewals-soon"></ul>
       </section>
+      <section class="block card brief" aria-labelledby="brief-title" id="brief-block" hidden>
+        <h2 id="brief-title">Latest briefing</h2>
+        <p class="meta" id="brief-meta"></p>
+        <div id="brief-text" class="brief-text"></div>
+      </section>
       <section class="block" aria-labelledby="chores-title">
         <h2 id="chores-title">Recent chores</h2>
         <ul class="list compact" id="chores-list"></ul>
       </section>
-      <button class="btn btn-secondary btn-block" type="button" id="today-refresh">Refresh</button>
+      <button class="btn btn-text btn-block" type="button" id="today-refresh">Refresh</button>
     </section>
-
     <!-- Ask -->
     <section id="view-ask" class="view view-ask" aria-labelledby="ask-title" hidden>
       <div class="title-row">
@@ -400,23 +402,19 @@
         <button type="button" data-sec="predicted" aria-pressed="false">Predicted</button>
         <button type="button" data-sec="week" aria-pressed="false">Week</button>
         <button type="button" data-sec="projects" aria-pressed="false">Projects</button>
-        <button type="button" data-sec="lists" aria-pressed="false">Lists</button>
-        <button type="button" data-sec="meals" aria-pressed="false">Dinners</button>
-        <button type="button" data-sec="money" aria-pressed="false">Money</button>
-        <button type="button" data-sec="renewals" aria-pressed="false">Renewals</button>
       </div>
 
       <div id="sec-todo" class="sec">
-        <form id="todo-form" class="card stack" novalidate>
+        <form id="todo-form" class="todo-composer" novalidate>
           <div class="field">
-            <label for="todo-text">What needs doing?</label>
-            <p class="hint" id="todo-hint">Just say it naturally. Life OS works out the category, how important and urgent it is, how long it'll take, the first step and whether it repeats.</p>
-            <textarea id="todo-text" rows="2" aria-describedby="todo-hint" placeholder="For example: the bath tap is dripping again"></textarea>
+            <label for="todo-text" class="visually-hidden">What needs doing?</label>
+            <p class="visually-hidden" id="todo-hint">Just say it naturally. Life OS works out the category, how important and urgent it is, how long it'll take, the first step and whether it repeats.</p>
+            <textarea id="todo-text" rows="1" aria-describedby="todo-hint" placeholder="What needs doing? Just say it"></textarea>
           </div>
           <div class="composer-actions">
             <button type="button" class="btn btn-icon" id="todo-mic" aria-pressed="false">
               <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
-              <span>Speak</span>
+              <span class="visually-hidden">Speak</span>
             </button>
             <button type="submit" class="btn btn-primary">Add</button>
           </div>
@@ -602,22 +600,69 @@
         </section>
       </div>
 
+      <div id="sec-renewals" class="sec" hidden>
+        <section class="block" aria-labelledby="cars-title">
+          <h2 id="cars-title">Cars</h2>
+          <p class="hint" id="cars-hint"></p>
+          <ul class="list compact" id="cars-list"></ul>
+          <form id="car-form" class="card stack" novalidate>
+            <div class="field"><label for="car-reg">Registration</label><input id="car-reg" type="text" autocomplete="off" autocapitalize="characters" placeholder="AB12 CDE"></div>
+            <div class="field"><label for="car-name">Name (optional)</label><input id="car-name" type="text" placeholder="For example: The Golf"></div>
+            <div id="car-dates" class="stack">
+              <div class="field"><label for="car-mot">MOT due</label><input id="car-mot" type="date"></div>
+              <div class="field"><label for="car-tax">Tax due</label><input id="car-tax" type="date"></div>
+            </div>
+            <button type="submit" class="btn btn-secondary btn-block">Add car</button>
+          </form>
+        </section>
+        <section class="block" aria-labelledby="renewals-title">
+          <h2 id="renewals-title">Renewals</h2>
+          <p class="hint">Insurance, MOT, contracts, passports. You get a task and a notification 6 weeks before each date.</p>
+          <ul class="list compact" id="renewals-list"></ul>
+          <form id="renewal-form" class="card stack" novalidate>
+            <div class="field">
+              <label for="renewal-name">What renews?</label>
+              <input id="renewal-name" type="text" autocomplete="off" placeholder="For example: Car insurance">
+            </div>
+            <div class="field">
+              <label for="renewal-date">Renewal or expiry date</label>
+              <input id="renewal-date" type="date">
+            </div>
+            <div class="check-row"><input type="checkbox" id="renewal-yearly" checked><label for="renewal-yearly">Renews every year</label></div>
+            <button class="btn btn-secondary btn-block" type="submit">Add renewal</button>
+          </form>
+        </section>
+      </div>
+    </section>
+
+    <!-- Lists (v0.26): shopping and other lists, and the week's dinners -->
+    <section id="view-lists" class="view" aria-labelledby="lists-title" hidden>
+      <h1 id="lists-title">Lists</h1>
+      <div class="segmented" role="group" aria-label="Lists sections">
+        <button type="button" data-sec="lists" aria-pressed="true">Lists</button>
+        <button type="button" data-sec="meals" aria-pressed="false">Dinners</button>
+      </div>
       <div id="sec-lists" class="sec" hidden>
-        <div class="field">
-          <label for="list-select">List</label>
-          <select id="list-select"></select>
+        <div class="list-head">
+          <div class="field">
+            <label for="list-select" class="visually-hidden">List</label>
+            <select id="list-select"></select>
+          </div>
+          <button type="button" class="chip-btn" id="shop-mode" aria-pressed="false">Shopping mode: big ticks, screen stays on</button>
         </div>
-        <button type="button" class="btn btn-secondary btn-block" id="shop-mode" aria-pressed="false">Shopping mode: big ticks, screen stays on</button>
-        <form id="task-form" class="card stack" novalidate>
+        <form id="task-form" class="todo-composer list-composer" novalidate>
           <div class="field">
-            <label for="task-title">Add to this list</label>
-            <input id="task-title" type="text" autocomplete="off" enterkeyhint="done" placeholder="For example: bin bags">
+            <label for="task-title" class="visually-hidden">Add to this list</label>
+            <input id="task-title" type="text" autocomplete="off" enterkeyhint="done" placeholder="Add to this list">
           </div>
-          <div class="field">
-            <label for="task-due">Due date <span class="optional">(optional)</span></label>
-            <input id="task-due" type="date">
-          </div>
-          <button class="btn btn-primary btn-block" type="submit">Add</button>
+          <button class="btn btn-primary" type="submit">Add</button>
+          <details class="list-due">
+            <summary>Add a due date</summary>
+            <div class="field">
+              <label for="task-due">Due date <span class="optional">(optional)</span></label>
+              <input id="task-due" type="date">
+            </div>
+          </details>
         </form>
         <h2 id="list-heading" class="visually-hidden">Items</h2>
         <ul class="list" id="task-list" aria-labelledby="list-heading"></ul>
@@ -672,49 +717,18 @@
         </section>
       </div>
 
-      <div id="sec-renewals" class="sec" hidden>
-        <section class="block" aria-labelledby="cars-title">
-          <h2 id="cars-title">Cars</h2>
-          <p class="hint" id="cars-hint"></p>
-          <ul class="list compact" id="cars-list"></ul>
-          <form id="car-form" class="card stack" novalidate>
-            <div class="field"><label for="car-reg">Registration</label><input id="car-reg" type="text" autocomplete="off" autocapitalize="characters" placeholder="AB12 CDE"></div>
-            <div class="field"><label for="car-name">Name (optional)</label><input id="car-name" type="text" placeholder="For example: The Golf"></div>
-            <div id="car-dates" class="stack">
-              <div class="field"><label for="car-mot">MOT due</label><input id="car-mot" type="date"></div>
-              <div class="field"><label for="car-tax">Tax due</label><input id="car-tax" type="date"></div>
-            </div>
-            <button type="submit" class="btn btn-secondary btn-block">Add car</button>
-          </form>
-        </section>
-        <section class="block" aria-labelledby="renewals-title">
-          <h2 id="renewals-title">Renewals</h2>
-          <p class="hint">Insurance, MOT, contracts, passports. You get a task and a notification 6 weeks before each date.</p>
-          <ul class="list compact" id="renewals-list"></ul>
-          <form id="renewal-form" class="card stack" novalidate>
-            <div class="field">
-              <label for="renewal-name">What renews?</label>
-              <input id="renewal-name" type="text" autocomplete="off" placeholder="For example: Car insurance">
-            </div>
-            <div class="field">
-              <label for="renewal-date">Renewal or expiry date</label>
-              <input id="renewal-date" type="date">
-            </div>
-            <div class="check-row"><input type="checkbox" id="renewal-yearly" checked><label for="renewal-yearly">Renews every year</label></div>
-            <button class="btn btn-secondary btn-block" type="submit">Add renewal</button>
-          </form>
-        </section>
-      </div>
     </section>
 
     <!-- Home -->
     <section id="view-home" class="view" aria-labelledby="home-title" hidden>
       <h1 id="home-title">Home</h1>
       <p id="home-warning" class="notice" hidden></p>
-      <section class="block" aria-labelledby="actions-title">
+      <section class="block hub-keep" id="actions-block" aria-labelledby="actions-title">
         <h2 id="actions-title">One-tap actions</h2>
         <div class="action-grid" id="action-grid"></div>
       </section>
+      <nav class="hub-keep tiles" id="home-tiles" aria-label="Home areas"></nav>
+      <div class="group-pane" id="home-group" hidden><ul class="rows" id="home-group-list"></ul></div>
       <section class="block card stack" id="energy-block" aria-labelledby="energy-title" hidden>
         <h2 id="energy-title">Cheapest time to run</h2>
         <p id="energy-now" class="meta"></p>
@@ -725,7 +739,7 @@
         <ul class="list compact" id="report-list"></ul>
         <p id="report-tip"></p>
       </section>
-      <section class="block card stack" aria-labelledby="leaving-title">
+      <section class="block card stack" id="leaving-block" aria-labelledby="leaving-title">
         <h2 id="leaving-title">Leaving home check</h2>
         <p class="hint">Shows anything open, on or unlocked, with a button to sort each one. Nothing is ever unlocked or opened from here.</p>
         <button type="button" class="btn btn-primary btn-block" id="leaving-check">Check before I go</button>
@@ -1052,7 +1066,7 @@
         <p class="hint">On the kids' tablet (Routines), each child ticks their steps, with a countdown to leaving in the morning. A star for each routine finished.</p>
         <div id="routines-kids" class="stack"></div>
       </section>
-      <section class="block" aria-labelledby="manual-title">
+      <section class="block" id="manual-block" aria-labelledby="manual-title">
         <h2 id="manual-title">Home manual</h2>
         <p class="hint">Where things are and how they work, for anyone in the house. Gemini can read it out ("Hey Google, what's on my Home manual list?") and it shows on the kitchen display, except private entries.</p>
         <ul class="list" id="manual-list"></ul>
@@ -1069,7 +1083,7 @@
           </form>
         </details>
       </section>
-      <section class="block" aria-labelledby="gifts-title">
+      <section class="block" id="gifts-block" aria-labelledby="gifts-title">
         <h2 id="gifts-title">People and presents</h2>
         <p class="hint">Likes, sizes and wish lists, so presents get sorted early and nobody gets the same thing twice.</p>
         <ul class="list" id="gifts-list"></ul>
@@ -1086,7 +1100,7 @@
           </form>
         </details>
       </section>
-      <section class="block" aria-labelledby="ct-title">
+      <section class="block" id="ct-block" aria-labelledby="ct-title">
         <h2 id="ct-title">Trades and contacts</h2>
         <p class="hint">Your go-to electrician, plumber, gas engineer and so on. Life OS asks them first, and saves anyone new you use.</p>
         <ul class="list compact" id="ct-list"></ul>
@@ -1104,7 +1118,7 @@
           </form>
         </details>
       </section>
-      <section class="block" aria-labelledby="hd-title">
+      <section class="block" id="hd-block" aria-labelledby="hd-title">
         <h2 id="hd-title">Home details</h2>
         <p class="hint">What's in the house: bulb fittings, appliance models, sizes, who likes what. Life OS uses this to suggest the right thing, and adds to it when you answer a question or order something.</p>
         <ul class="list compact" id="hd-list"></ul>
@@ -1119,7 +1133,7 @@
           </form>
         </details>
       </section>
-      <section class="block" aria-labelledby="status-title">
+      <section class="block" id="status-block" aria-labelledby="status-title">
         <h2 id="status-title">House status</h2>
         <ul class="list compact" id="status-list"></ul>
       </section>
@@ -1128,12 +1142,17 @@
     <!-- Settings -->
     <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
       <h1 id="settings-title">Settings</h1>
-      <section class="block notice" id="setup-problems" aria-labelledby="setup-title" hidden>
+      <div class="hub-keep settings-me" id="settings-me">
+        <span class="avatar avatar-lg" aria-hidden="true"><span id="settings-initial"></span></span>
+        <div><p class="settings-name" id="settings-name"></p><p class="meta"><span class="ai-badge" id="ai-badge"></span></p></div>
+      </div>
+      <nav class="hub-keep" id="settings-groups" aria-label="Settings pages"></nav>
+      <section class="block notice hub-keep" id="setup-problems" aria-labelledby="setup-title" hidden>
         <h2 id="setup-title">Setup needs attention</h2>
         <ul id="setup-list"></ul>
       </section>
 
-      <section class="block card stack" aria-labelledby="ai-title">
+      <section class="block card stack" id="ai-block" aria-labelledby="ai-title">
         <h2 id="ai-title">Assistant</h2>
         <fieldset>
           <legend>Which AI runs Life OS? Only one is used at a time.</legend>
@@ -1486,7 +1505,7 @@
         <button type="button" class="btn btn-secondary" id="gemini-bring">Bring in what's already in my Google Tasks</button>
       </section>
 
-      <section class="block card stack" aria-labelledby="display-title">
+      <section class="block card stack" id="display-block" aria-labelledby="display-title">
         <h2 id="display-title">Display and reading</h2>
         <fieldset>
           <legend>Text size</legend>
@@ -1498,7 +1517,7 @@
         <div class="check-row"><input type="checkbox" id="opt-speak"><label for="opt-speak">Read replies aloud</label></div>
       </section>
 
-      <section class="block card stack" aria-labelledby="wall-title">
+      <section class="block card stack" id="wall-block" aria-labelledby="wall-title">
         <h2 id="wall-title">Kitchen display</h2>
         <p class="hint">Turn a spare tablet into a wall display: clock, today's calendar, dinner, chores and what's coming up. It can only show things, never change them.</p>
         <a class="btn btn-secondary btn-block" href="wall.html">Open the kitchen display</a>
@@ -1512,7 +1531,7 @@
         <button class="btn btn-secondary btn-block" type="button" id="install-btn" hidden>Install Life OS</button>
       </section>
 
-      <section class="block card stack" aria-labelledby="account-title">
+      <section class="block card stack" id="account-block" aria-labelledby="account-title">
         <h2 id="account-title">This phone</h2>
         <p id="signed-in-as"></p>
         <p class="meta" id="app-version"></p>
@@ -1526,13 +1545,13 @@
   </button>
 
   <nav class="tabbar" id="tabbar" aria-label="Main" hidden>
-    <a href="#today" data-tab="today"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg><span>Today</span></a>
-    <a href="#ask" data-tab="ask"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10h-8l-4.5 4v-4H4.5z"/></svg><span>Ask</span></a>
-    <a href="#tasks" data-tab="tasks"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 7 1.8 1.8L9 5.5M4 13l1.8 1.8L9 11.5M4 19l1.8 1.8L9 17.5M12 7h8M12 13h8M12 19h8"/></svg><span>To-do</span></a>
-    <a href="#home" data-tab="home"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg><span>Home</span></a>
-    <a href="#settings" data-tab="settings"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>Settings</span></a>
+    <a href="#today" data-tab="today"><span class="ind"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg></span><span>Today</span></a>
+    <a href="#tasks" data-tab="tasks"><span class="ind"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.2 2.6 2.6 5-5.3"/></svg></span><span>To-do</span></a>
+    <a href="#lists" data-tab="lists"><span class="ind"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.75" cy="6.5" r="1.1"/><circle cx="4.75" cy="12" r="1.1"/><circle cx="4.75" cy="17.5" r="1.1"/></svg></span><span>Lists</span></a>
+    <a href="#home" data-tab="home"><span class="ind"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg></span><span>Home</span></a>
   </nav>
 
+  <script src="shell.js" defer></script>
   <script src="app.js" defer></script>
   <script src="more.js" defer></script>
   <script src="extra.js" defer></script>
