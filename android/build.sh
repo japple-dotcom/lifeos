@@ -33,9 +33,10 @@ JAVA
 "$tools/aapt2" link -I "$jar" --manifest "$here/AndroidManifest.xml" -o "$out/work/base.apk" "$out/work/res.zip" \
   --min-sdk-version 26 --target-sdk-version 34 --version-code "$code" --version-name "$version"
 
-# Java 8 bytecode against the Android API (d8 turns the lambdas into plain classes)
+# Java 8 bytecode: java.* from the JDK (android.jar's stubs have no LambdaMetafactory), android.* from android.jar;
+# d8 then turns the lambdas into plain classes
 find "$here/src" "$out/work/gen" -name '*.java' > "$out/work/sources.txt"
-javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -bootclasspath "$jar" -classpath "$jar" \
+javac --release 8 -Xlint:-options -encoding UTF-8 -classpath "$jar" \
   -d "$out/work/classes" @"$out/work/sources.txt"
 mapfile -t classes < <(find "$out/work/classes" -name '*.class')
 "$tools/d8" --release --min-api 26 --lib "$jar" --output "$out/work/dex" "${classes[@]}"
