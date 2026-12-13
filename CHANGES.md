@@ -1,5 +1,11 @@
 # What's new
 
+## 0.26.2
+**Fixed: the morning brief and evening reset not showing on Today.** Since the assistant moved to Gemini's free
+Flash-Lite model for scheduled jobs, it often sends the brief as a notification and then says nothing more, so Today
+kept an old brief. Now Today shows what it sent. **New in Check everything: Briefs**, which says when each brief last
+ran and whether it reached Today, or why it didn't.
+
 ## 0.26.1
 **Fixed: stars (\*\*) in the morning brief.** The assistant sometimes wrote in a format meant for bold and lists, and
 Life OS showed the marks instead. Briefs, Ask answers and notifications are now plain words (lists get a •), including

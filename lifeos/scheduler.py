@@ -16,8 +16,17 @@ QUIET = ("no action needed", "nothing to report", "")
 def run_loop(agent, name: str, loop: dict) -> str:
     try:
         text = agent.run(loop["prompt"], deep=loop.get("model") == "deep", source=f"loop:{name}")
-        if text.strip().lower().rstrip(".") not in QUIET:
-            agent.svc.store.add_brief(name, text.strip())  # shown on the app's Today screen
+        said = (text or "").strip()
+        # v0.26.1: a model that pushes the brief with notify_me often ends with no words (or "Done"): the brief on
+        # Today is then what it pushed, rather than nothing at all
+        pushed = agent.pushed() if hasattr(agent, "pushed") else []
+        if pushed and (said.lower().rstrip(".") in QUIET or len(said) < 60):
+            said = "\n\n".join(pushed)
+        if said.lower().rstrip(".") not in QUIET:
+            agent.svc.store.add_brief(name, said)  # shown on the app's Today screen
+            agent.svc.store.log_event(f"loop_saved:{name}", said[:200])
+        else:
+            agent.svc.store.log_event(f"loop_quiet:{name}", said[:200] or "(no words)")
         return text
     except Exception as e:
         log.exception("loop %s failed", name)

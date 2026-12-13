@@ -55,3 +55,75 @@ def test_the_agent_cleans_what_the_model_says(svc):
     a = Agent.__new__(Agent)
     a.svc, a.provider = svc, Model()
     assert a.run("brief") == "Today\nBins out tonight"
+
+
+class _PushingAgent:
+    """A model that sends the brief with notify_me and then says nothing (Gemini Flash-Lite often does)."""
+    def __init__(self, svc, reply=""):
+        self.svc, self.reply, self._pushed = svc, reply, []
+
+    def run(self, prompt, deep=False, source=""):
+        self.svc.store.log_event(f"agent_start:{source}", "[gemini] " + prompt[:50])
+        self._pushed = ["Today: school run 08:15, bins out tonight.", "Decide: book the electrician?"]
+        self.svc.store.log_event(f"agent_done:{source}", "[gemini] " + self.reply)
+        return self.reply
+
+    def pushed(self):
+        return list(self._pushed)
+
+
+def test_a_brief_sent_only_as_a_notification_still_shows_on_today(svc):
+    from lifeos import doctor, scheduler
+    household_svc(svc)
+    svc.settings.behaviour["loops"] = {"morning_brief": {"cron": "30 6 * * mon-fri", "prompt": "Morning brief."}}
+    scheduler.run_loop(_PushingAgent(svc, ""), "morning_brief", svc.settings.loops["morning_brief"])
+    b = svc.store.latest_brief()
+    assert b["name"] == "morning_brief" and b["text"].startswith("Today: school run 08:15")
+    assert "Decide: book the electrician?" in b["text"]
+    assert any(st == doctor.OK and "is on Today" in msg for st, msg in doctor.check_routines(svc))
+
+
+def test_a_real_answer_is_kept_and_a_quiet_one_is_reported(svc):
+    from lifeos import doctor, scheduler
+    household_svc(svc)
+    svc.settings.behaviour["loops"] = {"evening_reset": {"cron": "30 20 * * *", "prompt": "Evening reset."}}
+    long = "Tomorrow: dentist at 10:30 for Leo, PE kit for Ava, and the bins (green) go out tonight."
+    scheduler.run_loop(_PushingAgent(svc, long), "evening_reset", svc.settings.loops["evening_reset"])
+    assert svc.store.latest_brief()["text"] == long
+
+    class Quiet(_PushingAgent):
+        def run(self, prompt, deep=False, source=""):
+            self.svc.store.log_event(f"agent_start:{source}", "[gemini] x")
+            self._pushed = []
+            self.svc.store.log_event(f"agent_done:{source}", "[gemini] No action needed.")
+            return "No action needed."
+    scheduler.run_loop(Quiet(svc), "evening_reset", svc.settings.loops["evening_reset"])
+    rows = doctor.check_routines(svc)
+    assert any(st == doctor.WARN and "saved nothing" in msg and "No action needed" in msg for st, msg in rows)
+
+
+def test_a_failed_brief_says_why(svc):
+    from lifeos import doctor
+    household_svc(svc)
+    svc.settings.behaviour["loops"] = {"morning_brief": {"cron": "30 6 * * mon-fri", "prompt": "Morning brief."}}
+    svc.store.log_event("agent_start:loop:morning_brief", "[gemini] Morning brief.")
+    svc.store.log_event("loop_failed:morning_brief", "429 RESOURCE_EXHAUSTED quota")
+    rows = doctor.check_routines(svc)
+    assert rows[0][0] == doctor.FAIL and rows[0][1].startswith("Morning brief: didn't run on")
+
+
+def test_the_real_agent_remembers_what_it_pushed(svc, monkeypatch):
+    from lifeos.agent import Agent
+    household_svc(svc)
+    monkeypatch.setattr(svc.notifier, "push", lambda msg, **kw: None, raising=False)
+
+    class Model:
+        name = "fake"
+
+        def chat(self, system, tools, prompt, on_tool, **kw):
+            on_tool("notify_me", {"message": "**Bins** out tonight"})
+            return ""
+    a = Agent.__new__(Agent)
+    a.svc, a.provider = svc, Model()
+    assert a.run("brief", source="loop:morning_brief") == ""
+    assert a.pushed() == ["Bins out tonight"]

@@ -107,6 +107,51 @@ def check_ai(agent, skip: bool) -> list[tuple[str, str]]:
         return [(FAIL, f"{name.title()} didn't answer: {aierrors.explain(e, name)}")]
 
 
+ROUTINES = {"morning_brief": "Morning brief", "evening_reset": "Evening reset", "weekly_review": "Weekly review"}
+
+
+def check_routines(svc) -> list[tuple[str, str]]:
+    """v0.26.1: each brief's last run: saved for Today, said nothing, or failed (and why)."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(svc.settings.tz)
+    loops = getattr(svc.settings, "loops", {}) or {}
+
+    def when(iso: str) -> str:
+        d = datetime.fromisoformat(iso)
+        d = (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(tz)
+        return d.strftime("%a %d %b %H:%M").replace(" 0", " ")
+    out = []
+    for name, label in ROUTINES.items():
+        if name not in loops:
+            continue
+        start = svc.store.last_event(f"agent_start:loop:{name}")
+        if not start:
+            out.append((WARN, f"{label}: hasn't run yet ({loops[name].get('cron', '')})"))
+            continue
+        failed = svc.store.last_event(f"loop_failed:{name}")
+        if failed and failed["at"] >= start["at"]:
+            from . import aierrors
+            reason = failed["detail"] or "unknown"
+            try:
+                reason = aierrors.explain(Exception(reason), "")
+            except Exception:  # noqa: BLE001 - the saved words are enough
+                pass
+            out.append((FAIL, f"{label}: didn't run on {when(start['at'])}: {reason}"))
+            continue
+        saved = svc.store.last_event(f"loop_saved:{name}")
+        done = svc.store.last_event(f"agent_done:loop:{name}")
+        if saved and saved["at"] >= start["at"]:
+            out.append((OK, f"{label}: last ran {when(start['at'])} and is on Today"))
+        elif done and done["at"] >= start["at"]:
+            said = (done["detail"] or "").split("] ", 1)[-1].strip() or "nothing"
+            out.append((WARN, f"{label}: ran {when(start['at'])} but saved nothing for Today (the assistant said: "
+                              f"{said[:80]!r})"))
+        else:
+            out.append((WARN, f"{label}: started {when(start['at'])} and hasn't finished"))
+    return out or [(OK, "No briefs are scheduled")]
+
+
 def check_notifications(svc) -> list[tuple[str, str]]:
     out = []
     if svc.pusher:
@@ -225,12 +270,13 @@ def check_disk(svc) -> list[tuple[str, str]]:
 LINKS = {"Settings": "#settings?sec=computer", "Home Assistant": "#settings?sec=computer", "Google": "#settings?sec=google",
          "Assistant": "#settings?sec=computer", "Notifications": "#settings?sec=notify", "Phone access": "#settings?sec=computer",
          "Voice": "#settings?sec=voice", "Gemini": "#settings?sec=bridge", "Backups": "#settings?sec=backups",
-         "This computer": "#settings?sec=computer"}
+         "This computer": "#settings?sec=computer", "Briefs": "#settings?sec=notify"}
 
 
 def run(svc, agent, skip_ai: bool = False, check_url: bool = True) -> list[tuple[str, str, str]]:
     sections = [("Settings", lambda: check_config(svc)), ("Home Assistant", lambda: check_home_assistant(svc)),
                 ("Google", lambda: check_google(svc)), ("Assistant", lambda: check_ai(agent, skip_ai)),
+                ("Briefs", lambda: check_routines(svc)),
                 ("Notifications", lambda: check_notifications(svc)), ("Voice", lambda: check_voice(svc)),
                 ("Gemini", lambda: check_bridge(svc)), ("Backups", lambda: check_backups(svc)),
                 ("This computer", lambda: check_disk(svc))]

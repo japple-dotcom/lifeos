@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -10,6 +11,7 @@ from .approvals import request_approval
 from .providers import ClaudeProvider, make_provider
 from .tools import ALLOW, APPROVE, REGISTRY, TOOLS, Services, run_tool
 
+_RUN = threading.local()  # what this thread's current run pushed with notify_me (a loop's brief can be only that)
 PROVIDER_KEY = "_provider"  # notes starting with _ are internal and never shown to the AI
 
 SYSTEM_TEMPLATE = """You are Life OS, the household chief of staff for a UK family.
@@ -104,9 +106,16 @@ class Agent:
         if mode != ALLOW:
             return f"Refused by household policy: {name} with {json.dumps(args)} is not allowed.", True
         try:
-            return json.dumps(run_tool(name, args, self.svc), default=str)[:20000], False
+            out = json.dumps(run_tool(name, args, self.svc), default=str)[:20000], False
         except Exception as e:
             return f"Tool error: {e}", True
+        if name == "notify_me" and args.get("message") and isinstance(getattr(_RUN, "pushed", None), list):
+            _RUN.pushed.append(plaintext.clean(str(args["message"])))
+        return out
+
+    def pushed(self) -> list[str]:
+        """The notifications this thread's last run() sent (a scheduled brief often says it only that way)."""
+        return list(getattr(_RUN, "pushed", None) or [])
 
     def runs_today(self) -> int:
         since = datetime.now(ZoneInfo(self.svc.settings.tz)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -120,6 +129,7 @@ class Agent:
             return (f"I've reached today's limit of {limit} AI requests, set to keep costs down. "
                     "It resets at midnight, or raise LIFEOS_MAX_RUNS_PER_DAY.")
         who = getattr(self.provider, "name", "?")
+        _RUN.pushed = []
         self.svc.store.log_event(f"agent_start:{source}", f"[{who}] {prompt[:500]}")
         # Scheduled loops and other unattended work start on the light Gemini model (its own, larger free allowance)
         background = source.startswith("loop:")

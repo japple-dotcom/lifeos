@@ -236,6 +236,8 @@ lifeos/                 the service
   accounts.py           GoogleAccounts: one client per adult, per-account lock + 60 s read cache
   integrations/         google.py, homeassistant.py, notify.py (ntfy), webpush.py (+ FanOut)
   scheduler.py          Routines from settings.yaml + inbox sweep, renewals, quiet-hours flush, housekeeping/backups
+                        (v0.26.2 run_loop: a quiet or short reply after notify_me saves what was pushed (Agent.pushed(),
+                        thread-local) as the brief; events loop_saved/loop_quiet; doctor.check_routines = "Briefs")
   config.py             Settings from .env + config/settings.yaml; setup_problems()
   oauth.py, sessions.py In-app Google sign-in; signed session cookies (household key once per phone)
 config/settings.yaml    Behaviour: people, categories, policy, tags, loops, chores, meals, quick actions
