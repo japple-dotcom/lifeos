@@ -130,7 +130,7 @@ def check_routines(svc) -> list[tuple[str, str]]:
             out.append((WARN, f"{label}: hasn't run yet ({loops[name].get('cron', '')})"))
             continue
         failed = svc.store.last_event(f"loop_failed:{name}")
-        if failed and failed["at"] >= start["at"]:
+        if failed and failed["id"] > start["id"]:
             from . import aierrors
             reason = failed["detail"] or "unknown"
             try:
@@ -141,9 +141,9 @@ def check_routines(svc) -> list[tuple[str, str]]:
             continue
         saved = svc.store.last_event(f"loop_saved:{name}")
         done = svc.store.last_event(f"agent_done:loop:{name}")
-        if saved and saved["at"] >= start["at"]:
+        if saved and saved["id"] > start["id"]:
             out.append((OK, f"{label}: last ran {when(start['at'])} and is on Today"))
-        elif done and done["at"] >= start["at"]:
+        elif done and done["id"] > start["id"]:
             said = (done["detail"] or "").split("] ", 1)[-1].strip() or "nothing"
             out.append((WARN, f"{label}: ran {when(start['at'])} but saved nothing for Today (the assistant said: "
                               f"{said[:80]!r})"))

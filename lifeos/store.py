@@ -401,7 +401,7 @@ class Store:
 
     # housekeeping
     def last_event(self, kind: str) -> dict | None:
-        row = self._exec("SELECT kind, detail, at FROM event_log WHERE kind = ? ORDER BY id DESC LIMIT 1", (kind,)).fetchone()
+        row = self._exec("SELECT id, kind, detail, at FROM event_log WHERE kind = ? ORDER BY id DESC LIMIT 1", (kind,)).fetchone()
         return dict(row) if row else None
 
     def count_events_since(self, kind_prefix: str, since_iso: str) -> int:
