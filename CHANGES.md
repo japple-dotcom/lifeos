@@ -1,5 +1,10 @@
 # What's new
 
+## 0.26.3
+**The briefs always say something.** On a quiet evening the assistant sometimes answered only "No action needed", so
+Today kept an older brief. Now each brief always gives what's on, even if it's a quiet day. Check everything says
+plainly when a brief didn't run because Gemini's free allowance ran out.
+
 ## 0.26.2
 **Fixed: the morning brief and evening reset not showing on Today.** Since the assistant moved to Gemini's free
 Flash-Lite model for scheduled jobs, it often sends the brief as a notification and then says nothing more, so Today

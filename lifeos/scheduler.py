@@ -11,11 +11,18 @@ log = logging.getLogger("lifeos.scheduler")
 
 
 QUIET = ("no action needed", "nothing to report", "")
+# v0.26.3: a brief is shown on Today every time, so it must never be "No action needed" (a light model says that on a
+# quiet day and Today then keeps yesterday's). The household's own loop prompts live in its settings.yaml.
+BRIEFS = ("morning_brief", "evening_reset", "weekly_review")
+ALWAYS_SAY = ("\n\nWhatever happens, end by writing the brief itself as your reply, in plain short lines: it is shown "
+              "on the Today screen. On a quiet day say so in a line and still give what's on. Never reply only "
+              "'No action needed'.")
 
 
 def run_loop(agent, name: str, loop: dict) -> str:
     try:
-        text = agent.run(loop["prompt"], deep=loop.get("model") == "deep", source=f"loop:{name}")
+        prompt = loop["prompt"] + (ALWAYS_SAY if name in BRIEFS else "")
+        text = agent.run(prompt, deep=loop.get("model") == "deep", source=f"loop:{name}")
         said = (text or "").strip()
         # v0.26.1: a model that pushes the brief with notify_me often ends with no words (or "Done"): the brief on
         # Today is then what it pushed, rather than nothing at all

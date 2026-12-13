@@ -133,10 +133,17 @@ def check_routines(svc) -> list[tuple[str, str]]:
         if failed and failed["id"] > start["id"]:
             from . import aierrors
             reason = failed["detail"] or "unknown"
-            try:
-                reason = aierrors.explain(Exception(reason), "")
-            except Exception:  # noqa: BLE001 - the saved words are enough
-                pass
+            provider = "gemini" if (start["detail"] or "").startswith("[gemini]") else "claude"
+            if "429" in reason or "RESOURCE_EXHAUSTED" in reason or "quota" in reason.lower():
+                reason = (f"{provider.title()}'s free allowance was used up. Since 0.24.3 scheduled jobs use the "
+                          "lighter model first, so this shouldn't happen again.") if provider == "gemini" \
+                    else "the assistant's limit was reached."
+            else:
+                try:
+                    reason = aierrors.explain(Exception(reason), provider)
+                except Exception:  # noqa: BLE001 - the saved words are enough
+                    pass
+                reason = reason[:160]
             out.append((FAIL, f"{label}: didn't run on {when(start['at'])}: {reason}"))
             continue
         saved = svc.store.last_event(f"loop_saved:{name}")

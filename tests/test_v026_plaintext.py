@@ -127,3 +127,27 @@ def test_the_real_agent_remembers_what_it_pushed(svc, monkeypatch):
     a.svc, a.provider = svc, Model()
     assert a.run("brief", source="loop:morning_brief") == ""
     assert a.pushed() == ["Bins out tonight"]
+
+
+def test_briefs_are_told_to_always_say_something(svc):
+    from lifeos import scheduler
+    household_svc(svc)
+    seen = []
+
+    class A(_PushingAgent):
+        def run(self, prompt, deep=False, source=""):
+            seen.append((source, prompt))
+            return "Quiet day: nothing in the calendar. Bins are Thursday."
+    scheduler.run_loop(A(svc), "evening_reset", {"prompt": "Evening reset."})
+    scheduler.run_loop(A(svc), "inbox_triage", {"prompt": "Inbox triage."})
+    assert "Never reply only 'No action needed'" in seen[0][1] and seen[1][1] == "Inbox triage."
+
+
+def test_a_used_up_allowance_is_said_plainly(svc):
+    from lifeos import doctor
+    household_svc(svc)
+    svc.settings.behaviour["loops"] = {"morning_brief": {"cron": "30 6 * * mon-fri", "prompt": "x"}}
+    svc.store.log_event("agent_start:loop:morning_brief", "[gemini] x")
+    svc.store.log_event("loop_failed:morning_brief", "429 RESOURCE_EXHAUSTED. {'error': {'code': 429}}")
+    st, msg = doctor.check_routines(svc)[0]
+    assert st == doctor.FAIL and "Gemini's free allowance was used up" in msg and "{" not in msg
