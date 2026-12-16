@@ -151,3 +151,23 @@ def test_a_used_up_allowance_is_said_plainly(svc):
     svc.store.log_event("loop_failed:morning_brief", "429 RESOURCE_EXHAUSTED. {'error': {'code': 429}}")
     st, msg = doctor.check_routines(svc)[0]
     assert st == doctor.FAIL and "Gemini's free allowance was used up" in msg and "{" not in msg
+
+
+def test_an_expired_google_sign_in_says_so_instead_of_nothing_to_do(svc, monkeypatch):
+    household_svc(svc)
+    from lifeos import todos
+
+    class Expired:
+        owner = "me"
+
+        def list_tasks(self, name):
+            raise Exception("invalid_grant: Token has been expired or revoked.")
+    monkeypatch.setattr(todos, "_account", lambda svc: Expired())
+    r = client_for(svc).get("/api/todos")
+    assert r.status_code == 503 and "Reconnect in Settings, Google accounts" in r.json()["detail"]
+
+
+def test_the_about_page_is_public_and_says_how_google_data_is_used():
+    page = (Path(__file__).resolve().parents[1] / "web" / "about.html").read_text()
+    assert 'id="privacy"' in page and "never sold" in page and "Limited Use" in page
+    assert "@" not in page.split("<main>")[1].split("api-services-user-data-policy")[0]  # no email address on show

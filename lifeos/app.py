@@ -505,7 +505,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         try:
             items = todos.list_todos(svc)
         except Exception as e:
-            raise HTTPException(503, str(e)) from e
+            raise HTTPException(503, f"Couldn't read your to-dos: {aierrors.explain_google(e)}") from e
         return {"todos": items, "buckets": todos.BUCKET_LABELS, "categories": todos.category_names(s),
                 "priorities": todos.PRIORITY_WORDS}
 

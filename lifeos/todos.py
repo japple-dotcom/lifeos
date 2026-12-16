@@ -448,11 +448,13 @@ def list_todos(svc, include_projects: bool = True) -> list[dict]:
     projects = {p["list_name"]: p for p in svc.store.projects()} if include_projects else {}
     today = today_local(svc.settings)
     out = []
+    failed = []
     for list_name in lists + list(projects):
         try:
             tasks = g.list_tasks(list_name)
         except Exception as e:
             log.warning("could not read %s: %s", list_name, e)
+            failed.append(e)
             continue
         project = projects.get(list_name)
         open_steps = sorted((metas.get((owner, t["id"]), {}).get("step") or 999, t["id"]) for t in tasks) if project else []
@@ -480,6 +482,8 @@ def list_todos(svc, include_projects: bool = True) -> list[dict]:
     # urgent things first within "now" (a leak with no date beats a hedge that's due today)
     out.sort(key=lambda x: (order[x["bucket"]], x["priority"] if x["bucket"] == "now" else 0,
                             x["days"] if x["days"] is not None else 99, x["priority"], x["effort_min"]))
+    if failed and len(failed) == len(lists) + len(projects):
+        raise failed[-1]  # v0.26.4: no list could be read (an expired Google sign-in): say so, not "Nothing to do"
     return out
 
 

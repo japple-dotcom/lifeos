@@ -1,5 +1,10 @@
 # What's new
 
+## 0.26.4
+**Fixed: "Nothing to do" when Google had signed you out.** If Life OS can't read your to-dos, the To-do tab now says
+why, with a Reconnect Google button. New public page, About Life OS and privacy (/app/about.html), which Google needs
+before Life OS's Google sign-in can last longer than 7 days.
+
 ## 0.26.3
 **The briefs always say something.** On a quiet evening the assistant sometimes answered only "No action needed", so
 Today kept an older brief. Now each brief always gives what's on, even if it's a quiet day. Check everything says

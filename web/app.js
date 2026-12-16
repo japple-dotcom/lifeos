@@ -1065,7 +1065,10 @@
     try { data = await api("/api/todos"); }
     catch (e) {
       if (e instanceof AuthError) return showLogin();
-      $("#todo-groups").replaceChildren(el("p", { class: "notice", text: e.message })); return;
+      // v0.26.4: an expired Google sign-in says so (with the way to fix it), never "Nothing to do"
+      $("#todo-groups").replaceChildren(el("div", { class: "notice stack", role: "alert" }, el("p", { text: e.message }),
+        /reconnect|google accounts/i.test(e.message) ? el("a", { class: "btn btn-primary", href: "#settings?sec=google", text: "Reconnect Google" }) : null));
+      return;
     }
     lastTodoData = data; state.todos = data.todos;
     filterOptions(data.categories);
