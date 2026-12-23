@@ -74,6 +74,8 @@ lifeos/                 the service
   bridge.py             Gemini/Google-apps bridge (5-min job): pick up to-dos Gemini adds to each person's @default
                         Tasks list, sync ticks/deletes made outside Life OS (after_done), mirror trade requests into
                         each sender's "Waiting on" Tasks list and act on ticks there (book suggested time / complete);
+                        v0.26.5: todos.my_tasks/with_my_tasks show the signed-in adult's own @default items (dated
+                        reminders stay there) in /api/todos and Today, flagged reminder; complete_todo ticks them there;
                         write_back keeps a "--- Life OS ---" block in each task's notes (merge_notes keeps the
                         person's own text); status()/run() back Settings > Gemini and Google apps
   household.py          Rule-based features: renewals, chores/pocket money, meals (+ meals_to_shopping), quiet hours

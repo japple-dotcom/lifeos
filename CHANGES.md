@@ -1,5 +1,10 @@
 # What's new
 
+## 0.26.5
+- Your own Google Tasks list (My Tasks) now shows in Life OS: in To-do and in Today's "due" list, with a
+  "Google Tasks" label. Reminders with a date stay in Google Tasks so their times still work; tick them in either place.
+- Each adult sees only their own My Tasks. If that list can't be read, the rest of the to-dos still show.
+
 ## 0.26.4
 **Fixed: "Nothing to do" when Google had signed you out.** If Life OS can't read your to-dos, the To-do tab now says
 why, with a Reconnect Google button. New public page, About Life OS and privacy (/app/about.html), which Google needs

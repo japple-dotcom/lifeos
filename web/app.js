@@ -594,10 +594,16 @@
     const panelId = `todo-panel-${t.id}`;
     const open = openTodos.has(t.id);
     const li = el("li", { class: `todo p${t.priority}${open ? " open" : ""}`, "data-id": t.id });
-    const panel = el("div", { class: "todo-panel", id: panelId, hidden: !open },
-      t.next_action ? el("div", { class: "next", text: `Next: ${t.next_action}` }) : null,
-      bits.length ? el("div", { class: "meta", text: bits.join(" · ") }) : null,
-      solutionBlock(t, reload), moreMenu(t, reload));
+    // v0.26.5: one of your own Google Tasks (My Tasks): shown where it is; tick it here or there
+    const panel = t.reminder
+      ? el("div", { class: "todo-panel", id: panelId, hidden: !open },
+          t.notes ? el("div", { class: "next", text: t.notes }) : null,
+          el("p", { class: "meta", text: "In your Google Tasks (My Tasks), where its reminder works. Tick it here or there." }),
+          el("a", { class: "btn btn-tonal btn-small", href: "https://tasks.google.com/", target: "_blank", rel: "noopener", text: "Open Google Tasks" }))
+      : el("div", { class: "todo-panel", id: panelId, hidden: !open },
+          t.next_action ? el("div", { class: "next", text: `Next: ${t.next_action}` }) : null,
+          bits.length ? el("div", { class: "meta", text: bits.join(" · ") }) : null,
+          solutionBlock(t, reload), moreMenu(t, reload));
     const toggle = el("button", { type: "button", class: "todo-open", "aria-expanded": String(open), "aria-controls": panelId,
       onclick: () => {
         const now = panel.hidden;
@@ -609,7 +615,8 @@
       el("span", { class: "todo-meta" },
         due ? el("span", { class: t.days < 0 ? "tag-overdue" : "", text: due }) : null,
         !due && bits[0] ? el("span", { text: bits[0] }) : null,
-        st ? el("span", { class: `todo-chip${st.you ? " you" : ""}`, text: st.text }) : null));
+        st ? el("span", { class: `todo-chip${st.you ? " you" : ""}`, text: st.text }) : null,
+        t.reminder ? el("span", { class: "todo-chip", text: "Google Tasks" }) : null));
     li.append(el("div", { class: "row" },
       el("button", { type: "button", class: "done-btn", "aria-label": label, title: label,
         onclick: (ev) => completeWithUndo(t, li, reload, ev.detail === 0) }, CHECK()),

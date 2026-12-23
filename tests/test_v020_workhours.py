@@ -87,7 +87,7 @@ def test_annual_leave_frees_the_day_but_a_holiday_away_does_not(svc):
     svc.google.get("me")._events.append(ev("Annual leave", wed, "", ""))
     at = datetime.combine(wed, time(11), tz)
     assert "Joe" in scheduling.who_free(svc, at, at + timedelta(hours=1))["free"]
-    slots = scheduling.free_slots(svc, 120, 30, people=["Joe"], one_per_day=False)
+    slots = scheduling.free_slots(svc, 120, 500, people=["Joe"], one_per_day=False)  # bank holidays fill 30
     assert any(datetime.fromisoformat(s["start"]).date() == wed for s in slots)
     thu = wed + timedelta(days=1)
     svc.google.get("me")._events.append(ev("Holiday in Cornwall", thu, "", ""))

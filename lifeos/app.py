@@ -469,7 +469,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
                 # The few jobs worth doing next (with their main action), then anything else due or overdue.
                 next_up = todos.next_up(svc)
                 shown = {n["id"] for n in next_up}
-                for t in todos.list_todos(svc):
+                for t in todos.with_my_tasks(svc, person, todos.list_todos(svc)):
                     if t["bucket"] == "now" and t["id"] not in shown:
                         tasks.append({**t, "overdue": t["days"] is not None and t["days"] < 0})
                 tasks = tasks[:8]
@@ -506,6 +506,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
             items = todos.list_todos(svc)
         except Exception as e:
             raise HTTPException(503, f"Couldn't read your to-dos: {aierrors.explain_google(e)}") from e
+        items = todos.with_my_tasks(svc, person, items)  # v0.26.5: your own Google Tasks list too
         return {"todos": items, "buckets": todos.BUCKET_LABELS, "categories": todos.category_names(s),
                 "priorities": todos.PRIORITY_WORDS}
 

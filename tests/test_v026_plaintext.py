@@ -171,3 +171,33 @@ def test_the_about_page_is_public_and_says_how_google_data_is_used():
     page = (Path(__file__).resolve().parents[1] / "web" / "about.html").read_text()
     assert 'id="privacy"' in page and "never sold" in page and "Limited Use" in page
     assert "@" not in page.split("<main>")[1].split("api-services-user-data-policy")[0]  # no email address on show
+
+
+def test_your_own_google_tasks_show_in_life_os_and_tick_there(svc):
+    """v0.26.5: dated reminders in My Tasks (left there for Gemini's reminder times) show in To-do and Today."""
+    from datetime import date, timedelta
+    from lifeos import bridge
+    household_svc(svc)
+    g = svc.google.people["me"]
+    today = date.today().isoformat()
+    g.add_task(bridge.DEFAULT_LIST, "Sort Coinbase account", due=today)
+    g.add_task(bridge.DEFAULT_LIST, "Building control form", due=(date.today() - timedelta(days=2)).isoformat())
+    svc.google.people["wife"].add_task(bridge.DEFAULT_LIST, "Sue's own reminder", due=today)
+    c = client_for(svc)
+    todos = c.get("/api/todos").json()["todos"]
+    mine = [t for t in todos if t.get("reminder")]
+    assert {t["title"] for t in mine} == {"Sort Coinbase account", "Building control form"}  # only your own
+    assert all(t["bucket"] == "now" and t["list"] == bridge.DEFAULT_LIST for t in mine)
+    assert {t["title"] for t in c.get("/api/today").json()["tasks"]} >= {"Sort Coinbase account", "Building control form"}
+    tid = next(t["id"] for t in mine if t["title"] == "Sort Coinbase account")
+    assert c.post("/api/todos/complete", json={"list_name": bridge.DEFAULT_LIST, "task_id": tid}).json()["ok"]
+    assert [t["title"] for t in c.get("/api/todos").json()["todos"] if t.get("reminder")] == ["Building control form"]
+
+
+def test_my_tasks_failing_never_hides_the_household_list(svc, monkeypatch):
+    from lifeos import todos
+    household_svc(svc)
+    svc.google.get().add_task("Home maintenance", "Bleed the radiators")
+    monkeypatch.setattr(todos, "my_tasks", lambda svc, person: (_ for _ in ()).throw(RuntimeError("boom")))
+    got = client_for(svc).get("/api/todos").json()["todos"]
+    assert [t["title"] for t in got] == ["Bleed the radiators"]

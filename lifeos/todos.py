@@ -487,6 +487,45 @@ def list_todos(svc, include_projects: bool = True) -> list[dict]:
     return out
 
 
+MY_TASKS = "My Tasks"
+
+
+def my_tasks(svc, person: str) -> list[dict]:
+    """v0.26.5: what's in this person's own main Google Tasks list ("My Tasks"), shown in Life OS where it is. Dated
+    reminders stay there (Gemini's reminder times only work in that list); undated new ones are moved into the
+    household lists by the bridge within minutes. Read only; a tick here ticks it there."""
+    from .integrations.google import DEFAULT_LIST
+    if not svc.google or person not in svc.google.people:
+        return []
+    if not (svc.settings.behaviour.get("gemini") or {}).get("show_my_tasks", True):
+        return []
+    today = today_local(svc.settings)
+    out = []
+    for t in svc.google.get(person).list_tasks(DEFAULT_LIST):
+        if t.get("status") == "completed" or not t["title"].strip():
+            continue
+        bucket, days = _bucket({"timescale": "later"}, t.get("due", ""), today)  # undated: older leftovers
+        out.append({
+            "id": t["id"], "list": DEFAULT_LIST, "title": t["title"], "due": t.get("due", ""), "days": days,
+            "bucket": bucket, "category": MY_TASKS, "project": "", "project_id": None, "priority": 3, "effort_min": 30,
+            "next_action": "", "recurrence": "", "who": person, "quick": False, "solution": None, "request": None,
+            "quotes": [], "added": "", "reminder": True, "notes": t.get("notes", ""),
+        })
+    return out
+
+
+def with_my_tasks(svc, person: str, items: list[dict]) -> list[dict]:
+    """The household's to-dos plus this person's own My Tasks, in one order. My Tasks failing never hides the rest."""
+    try:
+        mine = my_tasks(svc, person)
+    except Exception as e:  # noqa: BLE001 - shown without them
+        log.warning("My Tasks for %s unreadable: %s", person, e)
+        return items
+    order = {"now": 0, "this_week": 1, "this_month": 2, "later": 3, "someday": 4}
+    return sorted(items + mine, key=lambda x: (order[x["bucket"]], x["priority"] if x["bucket"] == "now" else 0,
+                                               x["days"] if x["days"] is not None else 99, x["priority"], x["effort_min"]))
+
+
 def stalled(svc, days: int = 28, now: date | None = None) -> list[dict]:
     """Jobs that have sat for weeks with nothing booked or under way, each with a suggested way to close it."""
     from . import trades
@@ -686,6 +725,19 @@ def _quotes(svc, task_id: str) -> list[dict]:
 
 def complete_todo(svc, list_name: str, task_id: str, by: str | None = None) -> dict:
     """Ticks a to-do off. A repeating one comes straight back with its next date."""
+    from .integrations.google import DEFAULT_LIST
+    if list_name == DEFAULT_LIST:  # v0.26.5: one of the person's own My Tasks: ticked there, in their account
+        if not by or by not in svc.google.people:
+            raise ValueError("Only its owner can tick off one of their own My Tasks.")
+        g = svc.google.get(by)
+        current = next((t for t in g.list_tasks(DEFAULT_LIST) if t["id"] == task_id), None)
+        g.complete_task(DEFAULT_LIST, task_id)
+        svc.store.mark_seen(by, [task_id])  # the bridge leaves it alone from now on
+        svc.store.log_event("todo_done", f"{DEFAULT_LIST}/{task_id} by {by}")
+        if current and current.get("title"):
+            from . import activity
+            activity.record_done(svc, current["title"], MY_TASKS, by, "app", ref=f"task:{task_id}")
+        return {"ok": True}
     owner = svc.google.owner
     g = _account(svc)
     meta = svc.store.task_meta(owner).get((owner, task_id), {})
