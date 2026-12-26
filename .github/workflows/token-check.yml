@@ -1,0 +1,35 @@
+# Checks the RELEASE_TOKEN repository secret without publishing anything: it makes a draft release, deletes it
+# straight away, and says when the token expires. Run it after renewing the token (Actions > Check release token >
+# Run workflow, or `gh workflow run token-check.yml --ref main`). The token's value is never printed.
+name: Check release token
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Can RELEASE_TOKEN publish releases?
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          REPO: ${{ github.repository }}
+          NAME: token-check-${{ github.run_id }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The RELEASE_TOKEN secret is empty or missing."
+            exit 1
+          fi
+          if ! gh api -i "repos/$REPO" > headers.txt 2>&1; then
+            echo "::error::GitHub refused RELEASE_TOKEN (expired, deleted, or no access to this repository)."
+            exit 1
+          fi
+          expires=$(tr -d '\r' < headers.txt | awk -F': ' 'tolower($1)=="github-authentication-token-expiration"{print $2}')
+          rm -f headers.txt
+          gh release create "$NAME" --repo "$REPO" --draft --title "$NAME" \
+            --notes "Release token check, deleted straight away." > /dev/null
+          gh release delete "$NAME" --repo "$REPO" --yes --cleanup-tag
+          echo "::notice::RELEASE_TOKEN works and can publish releases. It expires: ${expires:-never}."

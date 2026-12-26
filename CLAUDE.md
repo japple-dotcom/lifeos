@@ -277,6 +277,9 @@ Releasing: bump `__version__`, add a CHANGES.md section, push to main, wait for 
 Release workflow (`gh workflow run release.yml --ref main`, once): it tests, builds and publishes v<__version__>. A run
 started from here can only publish if the repository secret RELEASE_TOKEN is set (GitHub answers 403 "Resource not
 accessible by integration" to github.token in runs started through the Claude app); otherwise Joe presses Run workflow.
+RELEASE_TOKEN is a fine-grained token ("Life OS releases") that expires: after Joe renews it, run
+`gh workflow run token-check.yml --ref main` (makes and deletes a draft release, says the expiry date; never prints it).
+The token's value is Joe's to paste into GitHub's secret page only, never into chat; this session can't read or set secrets.
 
 Cloudflare front door (v0.23, `cloudflare/`): Worker `lifeos` at https://lifeos.joes-house.workers.dev (account
 4abfb947..., workers.dev subdomain `joes-house`), Workers VPC service `lifeos-mac` (01a24d1d-3a84-7ea2-a5d1-0dceb627eb30,
