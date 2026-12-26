@@ -78,6 +78,13 @@
   const OFFLINE_PATHS = [/^\/api\/me$/, /^\/api\/today(\?|$)/, /^\/api\/todos$/, /^\/api\/tasks\?/, /^\/api\/meals$/];
   const offlineKey = (path) => OFFLINE + path.replace(/[?&]fresh=1/, "");
   let offlineAt = 0;  // when the copy on screen was saved, while Life OS can't be reached
+  // v0.27: an answer that is this phone's saved copy (Life OS slow or unreachable) carries when it was saved
+  const SAVED = Symbol("saved copy");
+  // v0.27: when Home and Settings last loaded (see recently); forgotten when something fails to load and when
+  // someone signs in or out, so the next visit loads again
+  const loadedAt = { home: 0, settings: 0 };
+  const forgetLoaded = () => { loadedAt.home = 0; loadedAt.settings = 0; };
+  const hhmm = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   const offlineCopy = {
     save(path, data) {
       try {
@@ -93,6 +100,7 @@
     clear() {
       try { Object.keys(localStorage).filter((k) => k.startsWith(OFFLINE)).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
       offlineAt = 0;
+      forgetLoaded();
     },
   };
   // v0.27: the page's other scripts (deferred, after this one) have all run once DOMContentLoaded fires
@@ -105,13 +113,21 @@
   function fetchEarly(path) { early[path] = api(path); early[path].catch(() => {}); }
   function useEarly(path) { const p = early[path]; delete early[path]; return p; }
   const COMPUTER_OFF = "Can't reach Life OS: its computer is off, asleep or offline. What you add or tick is kept on this phone and sent when it's back.";
+  // v0.27: changes and questions on their way to Life OS (an update never reloads the app while one is)
+  let inflight = 0;
   async function api(path, opts = {}) {
+    const write = (opts.method || "GET").toUpperCase() !== "GET";
+    if (write) inflight++;
+    try { return await callApi(path, opts); } finally { if (write) inflight--; }
+  }
+  async function callApi(path, opts = {}) {
     const init = { credentials: "same-origin", ...opts, headers: { ...(opts.headers || {}) } };
     if (opts.body && typeof opts.body !== "string" && !(opts.body instanceof Blob)) {
       init.body = JSON.stringify(opts.body);
       init.headers["Content-Type"] = "application/json";
     }
-    const keep = (opts.method || "GET").toUpperCase() === "GET" && OFFLINE_PATHS.some((r) => r.test(path));
+    const write = (opts.method || "GET").toUpperCase() !== "GET";
+    const keep = !write && OFFLINE_PATHS.some((r) => r.test(path));
     // opts.timeout (ms): a slow answer counts as no answer, so the caller can keep the change on this phone instead.
     // v0.27: the screens this phone keeps a copy of give up after 12 seconds and show that copy (a weak signal that
     // passes nothing used to leave them spinning for ever)
@@ -123,8 +139,15 @@
       timer = setTimeout(() => { slow = true; ctrl.abort(); }, limit);
     }
     const unreachable = (why) => {
-      const copy = keep && offlineCopy.load(path);
-      if (copy) { offlineAt = copy.at; showOutbox(); return copy.data; }
+      forgetLoaded();
+      let copy = keep && offlineCopy.load(path);
+      // v0.27: Today's copy only ever stands in for today (yesterday's "due today" isn't today's)
+      if (copy && /^\/api\/today/.test(path) && new Date(copy.at).toDateString() !== new Date().toDateString()) copy = null;
+      if (copy && copy.data != null) {
+        offlineAt = copy.at; showOutbox();
+        if (typeof copy.data === "object") Object.defineProperty(copy.data, SAVED, { value: copy.at });
+        return copy.data;
+      }
       throw new OfflineError(why);
     };
     try { res = await fetch(path, init); }
@@ -144,6 +167,7 @@
       return unreachable("Life OS didn't answer: this network may need you to sign in to it first.");
     }
     if (!res.ok) {
+      if (!write) forgetLoaded();
       const d = data && data.detail;
       throw new Error(typeof d === "string" ? d : d ? "Something in that form isn't right. Check it and try again." : `Something went wrong (${res.status}).`);
     }
@@ -196,6 +220,7 @@
     const was = offlineAt;
     offlineAt = 0; showOutbox();
     const sent = await flushOutbox();
+    forgetLoaded();
     if (was && state.me && !sent) { toast("Back in touch with Life OS"); route(); }
   }
   setInterval(checkBack, 30000);
@@ -294,7 +319,6 @@
   // v0.27: Home and Settings keep what they showed for a minute while moving between their groups and pages (each
   // visit, and each Back, used to ask for every part again: about 28 requests for Home, 15 for Settings). A change
   // made on a part still reloads that part; leaving for another tab and coming back after a minute loads afresh.
-  const loadedAt = { home: 0, settings: 0 };
   const recently = (view, fn) => () => {
     if (Date.now() - loadedAt[view] < 60000) return;
     loadedAt[view] = Date.now();
@@ -450,9 +474,25 @@
       warnings.replaceChildren(el("p", { class: "notice", text: e.message }));
       return;
     }
+    if (data && data[SAVED]) {  // v0.27: Life OS was slow: this phone's copy from earlier today, marked, then again
+      renderToday(data, true, data[SAVED]);
+      retryToday();
+      return false;
+    }
+    todayRetries = 0;
     renderToday(data, false);
+    return true;
   }
-  function renderToday(data, stale) {
+  let todayRetries = 0, todayRetryTimer = 0;
+  function retryToday() {  // in 15 s, 30 s, then 60 s, while Today is on screen
+    clearTimeout(todayRetryTimer);
+    if (todayRetries >= 3) return;
+    todayRetryTimer = setTimeout(() => {
+      todayRetries++;
+      if (!$("#view-today").hidden && !document.hidden) loadToday();
+    }, 15000 * 2 ** todayRetries);
+  }
+  function renderToday(data, stale, savedAt = 0) {
     const view = $("#view-today"), warnings = $("#today-warnings");
     if (stale) view.setAttribute("aria-busy", "true"); else { view.removeAttribute("aria-busy"); todayShown = true; }
     const hour = new Date().getHours();
@@ -463,7 +503,10 @@
       notices.unshift(el("p", { class: "notice" }, "Life OS setup isn't finished, so some things won't work yet. ",
         el("a", { href: "#settings", text: "See what's needed in Settings" }), "."));
     }
-    if (stale) notices.unshift(el("p", { class: "meta updating", text: "Updating…" }));
+    if (stale) {
+      notices.unshift(el("p", { class: "meta updating", text: savedAt
+        ? `Life OS is slow to answer: this is from ${hhmm(savedAt)}. Trying again…` : "Updating…" }));
+    }
     warnings.replaceChildren(...notices);
 
     if (!stale) renderChecklist();
@@ -561,7 +604,9 @@
       : [el("li", { class: "empty", text: "No chores logged yet." })]));
     if (!stale) hook("today", data);
   }
-  $("#today-refresh").addEventListener("click", (ev) => busy(ev.currentTarget, async () => { await loadToday(true); toast("Up to date"); }));
+  $("#today-refresh").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    if (await loadToday(true)) toast("Up to date"); else toast("Couldn't update just now", true);
+  }));
 
   // The first real day: the server works out what's done; this phone adds "installed".
   async function checklistData() {
@@ -1145,6 +1190,7 @@
     }));
   }
   let lastTodoData = null;
+  let todoRetryTimer = 0;
   async function loadTodos() {
     // v0.27: the first time this session, this phone's last copy shows at once (marked as updating) while the new
     // one comes
@@ -1157,6 +1203,7 @@
           filterOptions(copy.data.categories);
           renderTodos(copy.data);
           groups.setAttribute("aria-busy", "true");
+          groups.prepend(el("p", { class: "meta updating", text: "Updating…" }));
         } catch { lastTodoData = null; }
       }
     }
@@ -1174,6 +1221,12 @@
     filterOptions(data.categories);
     renderTodos(data);
     groups.removeAttribute("aria-busy");
+    if (data[SAVED]) {  // v0.27: Life OS was slow: this phone's copy, said so, and asked again shortly
+      groups.prepend(el("p", { class: "meta updating", text: `Life OS is slow to answer: this is from ${hhmm(data[SAVED])}. Trying again…` }));
+      clearTimeout(todoRetryTimer);
+      todoRetryTimer = setTimeout(() => { if (!$("#view-tasks").hidden && !document.hidden) loadTodos(); }, 20000);
+      return;
+    }
     focusAskedTodo(data);
     pollIfSolving(data.todos, loadTodos);
   }
@@ -1231,7 +1284,7 @@
   async function sendJob(text, client_id, input, out, after) {
     let r;
     try {
-      r = await api("/api/todos", { method: "POST", body: { text, client_id }, timeout: ADD_WAIT });
+      r = await api("/api/todos", { method: "POST", body: { text, client_id }, timeout: ADD_WAIT, keepalive: true });
     } catch (e) {
       if (e instanceof OfflineError) {
         outbox.add("/api/todos", { text, client_id }, text);
@@ -2970,20 +3023,34 @@
     // half-done (no dialog open, no typing, no tick waiting to be undone); a banner offers it meanwhile.
     const hadWorker = !!navigator.serviceWorker.controller;
     let reloading = false;
-    const quiet = () => !document.querySelector("dialog[open]") && !pendingDone.size && !flushing
-      && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName));
+    // Words typed and not yet sent or cleared (a half-written job, a question) also mean "not now"
+    const typed = new Set();
+    const TEXTY = /^(text|search|email|tel|url)$/;
+    document.addEventListener("input", (ev) => {
+      const t = ev.target;
+      if (t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && TEXTY.test(t.type)))) typed.add(t);
+    }, true);
+    const unsent = () => {
+      for (const t of typed) if (!t.isConnected || !(t.value || "").trim()) typed.delete(t);
+      return typed.size > 0;
+    };
+    const quiet = () => !document.querySelector("dialog[open]") && !pendingDone.size && !flushing && !inflight
+      && !unsent() && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName));
     const reloadNow = () => { if (!reloading) { reloading = true; location.reload(); } };
+    let updateWaiting = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (!hadWorker || reloading) return;  // the very first install: this page is already the newest
       if (performance.now() < 10000 && quiet()) return reloadNow();
-      if (!$("#update-banner")) {
-        document.body.append(el("div", { id: "update-banner", class: "update-banner", role: "status" },
-          el("span", { text: "Life OS has been updated." }),
-          el("button", { type: "button", class: "btn btn-small btn-tonal", text: "Reload", onclick: reloadNow })));
-      }
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible" && quiet()) reloadNow();
-      });
+      updateWaiting = true;
+      if ($("#update-banner")) return;
+      // At the top, clear of the messages and the Add button; filled once it's in the page so it's read out
+      const banner = el("div", { id: "update-banner", class: "update-banner", role: "status" });
+      document.body.prepend(banner);
+      setTimeout(() => banner.append(el("span", { text: "Life OS has been updated." }),
+        el("button", { type: "button", class: "btn btn-small btn-tonal", text: "Reload", onclick: reloadNow })), 100);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (updateWaiting && document.visibilityState === "visible" && quiet()) reloadNow();
     });
   }
 

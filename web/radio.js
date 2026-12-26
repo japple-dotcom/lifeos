@@ -46,7 +46,14 @@
     const r = await quiet(api(`/api/radio/now${listening ? "?listen=1" : ""}`));
     if (r) { misses = 0; showNow(r.now); } else { misses = Math.min(misses + 1, 4); schedule(true); }
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && (wasLive || listening)) poll(); });
+  // v0.27: also once a minute at most when coming back to Today, so a programme that started by itself meanwhile shows
+  let returnCheck = 0;
+  const onToday = () => { const t = document.getElementById("view-today"); return !!t && !t.hidden; };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (wasLive || listening) return void poll();
+    if (onToday() && Date.now() - returnCheck > 60000) { returnCheck = Date.now(); poll(); }
+  });
 
   async function startListening() {
     listening = true;

@@ -5,7 +5,8 @@
    - A version is saved whole when this worker installs, and replaced whole by the next one, so the files on a phone
      always belong to one version. The server names CACHE after its version and a fingerprint of these files
      (lifeos/app.py), so any change to them makes phones fetch the new set; the number below is only a fallback.
-   - The app's own files (APP) are saved at install; other pages (PAGES) the first time they're opened.
+   - The app's own files (APP) and the stand-alone pages (PAGES: kitchen display, kids' tablet, sheets, box labels)
+     are saved at install, so each opens as itself with no connection (only the app itself opens at /app/).
    - Never saved: copies the Cloudflare front door sends while the server is off (marked x-lifeos-offline), redirects,
      error pages and addresses with a query (shared text, sign-in codes). If any app file comes back that way during
      an install, the install stops and the phone keeps the version it has. */
@@ -15,13 +16,14 @@ const APP = ["index.html", "styles.css", "app.js", "shell.js", "more.js", "extra
   "icons/apple-touch-icon.png"];
 const PAGES = ["wall.html", "wall.css", "wall.js", "kids.html", "kids.js", "sitter.html", "sitter.js", "sitter.css",
   "week.html", "week.js", "week.css", "pages.js", "box.html", "box.js", "labels.html", "labels.js", "guest.html",
-  "guest.js", "sheets.css"];
-const APP_PATHS = new Set(APP.map((f) => new URL(f, self.registration.scope).pathname));
+  "guest.js", "sheets.css", "about.html"];
+const FILES = [...APP, ...PAGES];
+const SAVED_PATHS = new Set(FILES.map((f) => new URL(f, self.registration.scope).pathname));
 const good = (res) => !!res && res.ok && !res.redirected && res.type === "basic" && !res.headers.get("x-lifeos-offline");
 
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
-    const got = await Promise.all(APP.map(async (f) => [f, await fetch(new Request(f, { cache: "reload" }))]));
+    const got = await Promise.all(FILES.map(async (f) => [f, await fetch(new Request(f, { cache: "reload" }))]));
     if (!got.every(([, res]) => good(res))) throw new Error("Life OS's files aren't available: keeping this version");
     const c = await caches.open(CACHE);
     await Promise.all(got.map(([f, res]) => c.put(f, res)));
@@ -40,24 +42,18 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname.endsWith("/sw.js")) return;  // the browser checks for a new worker itself
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
+    const nav = e.request.mode === "navigate";
     const page = url.pathname === "/app/" || url.pathname === "/app/index.html";
-    if (e.request.mode === "navigate" && page) {  // the app itself, whatever its query (?add=1, shared text)
-      const saved = await c.match("index.html");
-      if (saved) return saved;
-    } else if (APP_PATHS.has(url.pathname) && !url.search) {
-      const saved = await c.match(url.pathname);
+    // This version's saved files. A page's own query (?add=1, shared text, a box label's ?id=) is read by its script,
+    // so a page opened with one is the same saved page; any other file with a query goes to the network.
+    if ((nav && page) || (SAVED_PATHS.has(url.pathname) && (nav || !url.search))) {
+      const saved = await c.match(page ? "index.html" : url.pathname);
       if (saved) return saved;
     }
-    const saved = url.search ? null : await c.match(e.request);
     try {
-      const res = await fetch(e.request);
-      if (good(res)) {
-        if (!url.search && PAGES.some((f) => url.pathname.endsWith(`/${f}`))) c.put(e.request, res.clone());
-        return res;
-      }
-      return saved || res;
+      return await fetch(e.request);
     } catch {
-      return saved || (await c.match("index.html")) || Response.error();
+      return Response.error();  // never another page in its place (the kitchen display isn't the phone app)
     }
   })());
 });

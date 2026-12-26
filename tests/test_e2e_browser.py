@@ -1292,14 +1292,38 @@ def test_the_app_opens_from_the_phone_and_updates_whole(base_url, browser):
     cached = page.evaluate("caches.open((await caches.keys())[0]).then((c) => c.keys()).then((ks) => ks.map((r) => new URL(r.url).pathname))"
                            .replace("(await caches.keys())[0]", f"'{[n for n in names if n.startswith('lifeos-shell')][0]}'"))
     assert "/app/app.js" in cached and "/app/index.html" in cached
+    assert "/app/wall.html" in cached and "/app/kids.js" in cached  # the stand-alone pages are part of the version
     assert not any("?" in c for c in cached)
-    # While the server is "off", the front door's copies (x-lifeos-offline) are shown but never saved
-    ctx.route("**/app/wall.html", lambda route: route.fulfill(status=200, body="<p>off</p>", content_type="text/html",
-                                                              headers={"x-lifeos-offline": "1"}))  # also the worker's
-    page.goto(f"{url}/app/wall.html")
-    page.get_by_text("off").wait_for()
-    ctx.unroute("**/app/wall.html")
-    cached = page.evaluate(f"caches.open('{[n for n in names if n.startswith('lifeos-shell')][0]}').then((c) => c.keys())"
-                           ".then((ks) => ks.map((r) => new URL(r.url).pathname))")
-    assert "/app/wall.html" not in cached
+    # With no connection, each page opens as itself (the kitchen display used to open as the phone app)
+    ctx.set_offline(True)
+    for path, title in (("wall.html", "Kitchen display"), ("kids.html", "Chores"), ("box.html?id=abc", "Box"),
+                        ("?add=1", "Life OS")):
+        page.goto(f"{url}/app/{path}")
+        assert title in page.title(), path
+    ctx.set_offline(False)
+    ctx.close()
+
+
+def test_a_slow_today_shows_this_mornings_copy_marked_and_never_yesterdays(base_url, browser):
+    """v0.27: Today slower than 12 s shows the phone's copy from earlier today, saying so, and tries again; a copy from
+    another day is never shown as today's."""
+    url, svc = base_url
+    ctx, page = _phone(browser, service_workers="block")
+    _sign_in(page, url, "Joe")
+    page.get_by_role("heading", level=1).filter(has_text="Joe").wait_for()
+    page.context.route("**/api/today*", lambda route: None)  # never answered: the app gives up after 12 s
+    # a copy saved a minute ago
+    page.evaluate("""() => { const k = Object.keys(localStorage).find((x) => x.endsWith('/api/today'));
+      const c = JSON.parse(localStorage.getItem(k)); c.at = Date.now() - 60e3; c.data.name = 'Joe (EARLIER COPY)';
+      localStorage.setItem(k, JSON.stringify(c)); }""")
+    page.get_by_role("button", name="Refresh").first.click()
+    page.get_by_text("Life OS is slow to answer").wait_for(timeout=20000)
+    assert page.get_by_text("EARLIER COPY").count() >= 1
+    # yesterday's copy is never shown as today's
+    page.evaluate("""() => { const k = Object.keys(localStorage).find((x) => x.endsWith('/api/today'));
+      const c = JSON.parse(localStorage.getItem(k)); c.at = Date.now() - 30 * 3600e3; c.data.name = 'Joe (YESTERDAY)';
+      localStorage.setItem(k, JSON.stringify(c)); }""")
+    page.get_by_role("button", name="Refresh").first.click()
+    page.wait_for_timeout(14000)
+    assert page.get_by_text("YESTERDAY").count() == 0
     ctx.close()
