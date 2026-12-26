@@ -17,21 +17,36 @@ log = logging.getLogger("lifeos.accounts")
 
 
 class _Serialised:
-    """Google's API client is not thread-safe. The app and scheduled routines run in different threads,
-    so every call on one person's account goes through that account's lock.
+    """Google's API client is not thread-safe. The app and scheduled routines run in different threads, so every call
+    on one person's account goes through a lock. v0.27: one lock per Google service (each service has its own
+    connection), so the calendar and the to-do lists are read at the same time, and a slow Gmail read or the hourly
+    spreadsheet copy no longer holds up the to-do list.
 
-    Reads are also remembered for a short time (CACHE_SECONDS), so opening the app doesn't wait on the same
-    Google requests again and again; any change through Life OS clears that person's remembered reads."""
+    Reads are also remembered for a short time (CACHE_SECONDS), so opening the app doesn't wait on the same Google
+    requests again and again. A change through Life OS forgets what it affects (v0.27: only that list, or only the
+    calendar; it used to forget everything), so the next read shows it."""
 
     CACHE_SECONDS = 60
     READS = {"list_tasks", "list_names", "events"}
-    WRITES = {"add_task", "complete_task", "move_task_due", "add_event", "delete_event", "delete_task", "send_email", "update_task",
-              "create_draft", "delete_draft", "send_draft"}
+    WRITES = {"add_task", "complete_task", "move_task_due", "add_event", "delete_event", "delete_task", "send_email",
+              "update_task", "create_draft", "delete_draft", "send_draft", "delete_list"}
+    LIST_WRITES = {"add_task", "complete_task", "move_task_due", "delete_task", "update_task", "delete_list"}
+    SERVICE = {
+        "events": "calendar", "add_event": "calendar", "delete_event": "calendar",
+        "search_mail": "gmail", "mark_handled": "gmail", "relabel": "gmail", "message_text": "gmail",
+        "get_draft": "gmail", "create_draft": "gmail", "send_email": "gmail", "thread_messages": "gmail",
+        "draft_exists": "gmail", "delete_draft": "gmail", "send_draft": "gmail",
+        "sheet_create": "sheets", "sheet_write": "sheets",
+    }  # anything else is Tasks
 
     def __init__(self, inner):
         self._inner = inner
-        self._lock = threading.RLock()
+        self._locks = {k: threading.RLock() for k in ("tasks", "calendar", "gmail", "sheets")}
+        self._cache_lock = threading.Lock()
         self._cache: dict = {}
+
+    def _lock_for(self, name: str):
+        return self._locks[self.SERVICE.get(name, "tasks")]
 
     def __getattr__(self, name):
         attr = getattr(self._inner, name)
@@ -39,37 +54,63 @@ class _Serialised:
             return attr
 
         def call(*args, **kwargs):
-            with self._lock:
+            with self._lock_for(name):
                 if name in self.READS:
                     key = (name, args, tuple(sorted(kwargs.items())))
-                    hit = self._cache.get(key)
-                    if hit and time.monotonic() - hit[0] < self.CACHE_SECONDS:
-                        return copy.deepcopy(hit[1])
+                    hit = self._recall(key)
+                    if hit is not None:
+                        return hit
                     result = attr(*args, **kwargs)
                     self._remember(key, result)
                     return result
-                if name in self.WRITES:
-                    self._cache.clear()
-                return attr(*args, **kwargs)
+                try:
+                    return attr(*args, **kwargs)
+                finally:  # even when Google answered with an error: the change may have happened
+                    if name in self.WRITES:
+                        self._forget_for(name, args, kwargs)
         return call
+
+    def _recall(self, key):
+        with self._cache_lock:
+            hit = self._cache.get(key)
+        if hit and time.monotonic() - hit[0] < self.CACHE_SECONDS:
+            return copy.deepcopy(hit[1])
+        return None
 
     def _remember(self, key, result) -> None:
         now = time.monotonic()
-        if len(self._cache) > 200:  # keys with dates in them (calendar look-ups) would otherwise pile up for good
-            self._cache = {k: v for k, v in self._cache.items() if now - v[0] < self.CACHE_SECONDS}
-        self._cache[key] = (now, copy.deepcopy(result))
+        value = (now, copy.deepcopy(result))
+        with self._cache_lock:
+            if len(self._cache) > 200:  # keys with dates in them (calendar look-ups) would otherwise pile up for good
+                self._cache = {k: v for k, v in self._cache.items() if now - v[0] < self.CACHE_SECONDS}
+            self._cache[key] = value
+
+    def _forget_for(self, name: str, args: tuple, kwargs: dict) -> None:
+        """What a change makes out of date: that list (and the list names, which adding can change), or the
+        calendar. Gmail and the spreadsheet aren't remembered, so their changes forget nothing."""
+        with self._cache_lock:
+            if name in self.LIST_WRITES:
+                list_name = args[0] if args else kwargs.get("list_name")
+                if not isinstance(list_name, str):
+                    self._cache.clear()
+                    return
+                wanted = list_name.lower()
+                self._cache = {k: v for k, v in self._cache.items()
+                               if not (k[0] == "list_names" or (k[0] == "list_tasks" and k[1]
+                                                                and str(k[1][0]).lower() == wanted))}
+            elif self.SERVICE.get(name) == "calendar":
+                self._cache = {k: v for k, v in self._cache.items() if k[0] != "events"}
 
     def list_tasks_many(self, list_names) -> dict:
         """v0.27: several lists at once (one batch request to Google for the ones not remembered). Each name maps to
         its tasks or to the error that list gave; lists read this way are remembered as list_tasks(name) is."""
-        with self._lock:
+        with self._locks["tasks"]:
             out: dict = {}
             missing = []
-            now = time.monotonic()
             for name in dict.fromkeys(list_names):
-                hit = self._cache.get(("list_tasks", (name,), ()))
-                if hit and now - hit[0] < self.CACHE_SECONDS:
-                    out[name] = copy.deepcopy(hit[1])
+                hit = self._recall(("list_tasks", (name,), ()))
+                if hit is not None:
+                    out[name] = hit
                 else:
                     missing.append(name)
             if missing:
@@ -91,7 +132,7 @@ class _Serialised:
             return {name: out[name] for name in dict.fromkeys(list_names)}
 
     def forget(self) -> None:
-        with self._lock:
+        with self._cache_lock:
             self._cache.clear()
 
 

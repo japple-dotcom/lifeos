@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from . import __version__, autostart, paths, setup_core, updater
@@ -88,11 +89,11 @@ def add_routes(app: FastAPI, svc, current_person) -> None:
         if svc.settings.demo:
             raise HTTPException(400, "The sample household can't be updated. Download the new app instead.")
         data = await request.body()
-        try:
-            r = updater.install_bytes(data, source="file")
+        try:  # v0.27: unpacking and checking a 10 MB update in a worker thread, not in the way of other requests
+            r = await run_in_threadpool(updater.install_bytes, data, source="file")
         except updater.UpdateError as e:
             raise HTTPException(400, str(e)) from e
-        svc.store.log_event("update", f"{__version__} -> {r['version']} from a file, by {person}")
+        await run_in_threadpool(svc.store.log_event, "update", f"{__version__} -> {r['version']} from a file, by {person}")
         return {**r, **restart_soon()}
 
     @app.post("/api/system/update/auto")

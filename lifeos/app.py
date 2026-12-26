@@ -14,11 +14,13 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import hmac
+from concurrent.futures import ThreadPoolExecutor
 from html import escape
 
 from fastapi import Body, Cookie, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import approvals, oauth, plaintext, sessions
@@ -461,10 +463,17 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         if fresh and svc.google and hasattr(svc.google, "forget_cached"):
             svc.google.forget_cached()
         if svc.google:
+            # v0.27: the calendars are read while every list Today shows is read in one batch (they used to take
+            # turns, one request after another)
+            pool = ThreadPoolExecutor(max_workers=1)
+            cal = pool.submit(svc.google.events_all, 1)
+            todos.warm_lists(svc, person, extra=("Waiting on",) if "Waiting on" in (s.task_lists or []) else ())
             try:
-                events = svc.google.events_all(days=1)
+                events = cal.result()
             except Exception as e:
                 warnings.append(f"Calendar: {aierrors.explain_google(e)}")
+            finally:
+                pool.shutdown(wait=False)
             try:
                 # The few jobs worth doing next (with their main action), then anything else due or overdue.
                 items = todos.list_todos(svc)
@@ -503,6 +512,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
     @app.get("/api/todos")
     def api_todos(person: str = Depends(current_person)):
         need_google()
+        todos.warm_lists(svc, person)  # v0.27: one batch request for every list, your own My Tasks alongside
         try:
             items = todos.list_todos(svc)
         except Exception as e:
@@ -1441,8 +1451,9 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
     async def api_file_upload(request: Request, for_kind: str, for_id: str, name: str = "",
                               person: str = Depends(current_person)):
         data = await request.body()
-        try:
-            return files.save(svc, data, request.headers.get("content-type", ""), for_kind, for_id, name)
+        try:  # v0.27: the slow part runs in a worker thread, so other requests are answered meanwhile
+            return await run_in_threadpool(files.save, svc, data, request.headers.get("content-type", ""), for_kind,
+                                           for_id, name)
         except ValueError as e:
             _bad(e)
 
@@ -1552,11 +1563,11 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         if s.demo:
             raise HTTPException(400, "The sample household can't restore a backup.")
         data = await request.body()
-        try:
-            r = offsite.stage_restore(data, x_backup_passphrase or "")
+        try:  # v0.27: decrypting takes seconds (scrypt): in a worker thread, not in the way of other requests
+            r = await run_in_threadpool(offsite.stage_restore, data, x_backup_passphrase or "")
         except (offsite.BackupError, ValueError) as e:
             _bad(e)
-        svc.store.log_event("restore", f"backup staged for restore by {person}")
+        await run_in_threadpool(svc.store.log_event, "restore", f"backup staged for restore by {person}")
         return r
 
     @app.get("/api/kids/board")

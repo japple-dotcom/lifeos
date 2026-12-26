@@ -218,10 +218,12 @@ def ask_for_quotes(svc, todo: dict, contacts: list[dict], subject: str, body: st
     return sent
 
 
+LIVE_STATUSES = ("drafted", "sent", "chased", "replied", "booked", "visited")
+
+
 def requests_for_task(svc, task_id: str) -> list[dict]:
     """Every live request for a job (more than one when asking several firms for quotes)."""
-    return [r for r in svc.store.requests(("drafted", "sent", "chased", "replied", "booked", "visited"))
-            if r["task_id"] == task_id]
+    return [r for r in svc.store.requests(LIVE_STATUSES) if r["task_id"] == task_id]
 
 
 def _save_new_contact(svc, contact: dict) -> None:

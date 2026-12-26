@@ -9,6 +9,7 @@ import logging
 from types import SimpleNamespace
 
 from fastapi import Body, Depends, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from . import (boxes, braindump, broken, freezer, googlesetup, guests, letters, mailtodo, routines, sheetcopy, tomorrow,
                workhours)
@@ -50,8 +51,8 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
     @app.post("/api/letters/read")
     async def api_letter_read(request: Request, person: str = Depends(person_dep)):
         data = await request.body()
-        try:
-            return letters.read_photo(svc, agent, data)
+        try:  # v0.27: the assistant takes up to a minute; a worker thread waits for it, not the whole server
+            return await run_in_threadpool(letters.read_photo, svc, agent, data)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
 

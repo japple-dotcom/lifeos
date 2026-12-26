@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from . import move, search
 from .localonly import is_local
@@ -62,9 +63,9 @@ def add_routes(app: FastAPI, svc, agent, deps) -> None:
             body = await request.json()
         except ValueError:
             body = {}
-        try:
-            r = move.done(svc, request.headers.get(move.HEADER, ""), str(body.get("to", ""))[:200],
-                          str(body.get("version", ""))[:40])
+        try:  # v0.27: in a worker thread (it writes to the database), not on the server's own thread
+            r = await run_in_threadpool(move.done, svc, request.headers.get(move.HEADER, ""),
+                                        str(body.get("to", ""))[:200], str(body.get("version", ""))[:40])
         except move.MoveError as e:
             raise HTTPException(403, str(e)) from e
         r["restart"] = _restart()  # off duty: no background jobs after the restart

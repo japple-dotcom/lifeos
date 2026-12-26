@@ -217,6 +217,10 @@ CREATE TABLE IF NOT EXISTS records (
     PRIMARY KEY (kind, id)
 );
 CREATE INDEX IF NOT EXISTS records_at ON records(kind, at);
+-- v0.27: the questions asked most often (the AI run count, the latest run of a routine, a job's requests)
+CREATE INDEX IF NOT EXISTS event_log_at ON event_log(at);
+CREATE INDEX IF NOT EXISTS event_log_kind ON event_log(kind, id);
+CREATE INDEX IF NOT EXISTS trade_requests_task ON trade_requests(task_id, status);
 """
 
 
@@ -632,13 +636,24 @@ class Store:
             self._exec("INSERT OR IGNORE INTO seen_tasks (person, task_id, seen_at) VALUES (?,?,?)", (person, tid, _now()))
 
     # small bookkeeping values for background syncs (kept apart from the assistant's notes)
+    # v0.27: settings read on every request (whether Life OS has moved away) are kept in memory too, so a request
+    # never waits on the database lock just to ask; every change goes through set_state, which updates the copy.
+    HOT_STATE = ("moved",)
+
     def get_state(self, key: str, default: str = "") -> str:
+        hot = self.__dict__.setdefault("_hot", {})
+        if key in hot:
+            return hot[key] if hot[key] is not None else default
         row = self._exec("SELECT value FROM sync_state WHERE key=?", (key,)).fetchone()
+        if key in self.HOT_STATE:
+            hot[key] = row["value"] if row else None
         return row["value"] if row else default
 
     def set_state(self, key: str, value: str) -> None:
         self._exec("INSERT INTO sync_state (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET "
                    "value=excluded.value, updated_at=excluded.updated_at", (key, value, _now()))
+        if key in self.HOT_STATE:
+            self.__dict__.setdefault("_hot", {})[key] = value
 
     def set_task_meta(self, person: str, task_id: str, **fields) -> None:
         f = {k: v for k, v in fields.items() if k in self.META_FIELDS}
@@ -696,10 +711,12 @@ class Store:
                    "ON CONFLICT(person, task_id) DO UPDATE SET status=excluded.status, data=excluded.data, "
                    "updated_at=excluded.updated_at", (person, task_id, status, json.dumps(data or {}), _now()))
 
-    def solutions(self, person: str) -> dict[str, dict]:
+    def solutions(self, person: str, task_ids=None) -> dict[str, dict]:
+        """task_ids (v0.27): only these to-dos' solutions are unpacked (old ones pile up and are large)."""
         rows = self._exec("SELECT task_id, status, data, updated_at FROM solutions WHERE person=?", (person,)).fetchall()
+        wanted = set(task_ids) if task_ids is not None else None
         return {r["task_id"]: {"status": r["status"], **json.loads(r["data"] or "{}"), "updated_at": r["updated_at"]}
-                for r in rows}
+                for r in rows if wanted is None or r["task_id"] in wanted}
 
     # contacts: tradespeople and services the household uses
     CONTACT_FIELDS = ("name", "trade", "company", "email", "phone", "website", "notes", "favourite")
@@ -767,6 +784,11 @@ class Store:
         rows = self._exec("SELECT * FROM trade_requests ORDER BY id DESC").fetchall()
         out = [self._req(r) for r in rows]
         return [r for r in out if not statuses or r["status"] in statuses]
+
+    def open_requests(self) -> list[dict]:
+        """v0.27: every request not cancelled or done, newest first, in one read (for the whole to-do list)."""
+        rows = self._exec("SELECT * FROM trade_requests WHERE status NOT IN ('cancelled', 'done') ORDER BY id DESC").fetchall()
+        return [self._req(r) for r in rows]
 
     def get_request(self, rid: int) -> dict | None:
         row = self._exec("SELECT * FROM trade_requests WHERE id=?", (rid,)).fetchone()

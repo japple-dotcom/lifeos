@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from fastapi import Body, Depends, HTTPException, Request
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 
 from . import (christmas, documents, fridge, garden, inventory, meters, phones, schoolkit, weeksheet)
 
@@ -155,8 +156,8 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
     async def api_fridge_photo(request: Request, note: str = "", freezer: bool = False,
                                person: str = Depends(person_dep)):
         data = await request.body()
-        try:
-            return fridge.from_photo(svc, agent, data, note, freezer)
+        try:  # v0.27: the assistant takes up to a minute; a worker thread waits for it, not the whole server
+            return await run_in_threadpool(fridge.from_photo, svc, agent, data, note, freezer)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
 

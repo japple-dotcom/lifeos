@@ -450,6 +450,44 @@ def _read_lists(g, names: list[str]) -> dict:
     return out
 
 
+def warm_lists(svc, person: str | None = None, extra: tuple = ()) -> None:
+    """v0.27: every list a screen is about to show, read in one batch request, with the person's own My Tasks at
+    the same time when it's in another account; the reads that follow are then answered from memory. Errors are
+    left for those reads to report."""
+    from .integrations.google import DEFAULT_LIST
+    if not svc.google:
+        return
+    try:
+        g = _account(svc)
+    except Exception:
+        return
+    if getattr(g, "list_tasks_many", None) is None:  # a client without batches: nothing to gain
+        return
+    names = list(category_names(svc.settings)) + [p["list_name"] for p in svc.store.projects()] + list(extra)
+    other = None
+    mine = (svc.settings.behaviour.get("gemini") or {}).get("show_my_tasks", True)
+    if mine and person and person in svc.google.people:
+        if person == svc.google.owner:
+            names.append(DEFAULT_LIST)
+        else:
+            other = svc.google.get(person)
+
+    def own_list():
+        try:
+            other.list_tasks(DEFAULT_LIST)
+        except Exception as e:
+            log.debug("my tasks for %s: %s", person, e)
+    t = threading.Thread(target=own_list, daemon=True, name="warm-my-tasks") if other is not None else None
+    if t:
+        t.start()
+    try:
+        g.list_tasks_many(names)
+    except Exception as e:
+        log.debug("warming the lists: %s", e)
+    if t:
+        t.join(timeout=35)
+
+
 def list_todos(svc, include_projects: bool = True) -> list[dict]:
     """Every open household to-do with its details, sorted the way a person would tackle them."""
     if not svc.google:
@@ -457,14 +495,20 @@ def list_todos(svc, include_projects: bool = True) -> list[dict]:
     owner = svc.google.owner
     g = _account(svc)
     metas = svc.store.task_meta(owner)
-    solutions = svc.store.solutions(owner)
     lists = list(category_names(svc.settings))
     projects = {p["list_name"]: p for p in svc.store.projects()} if include_projects else {}
     today = today_local(svc.settings)
     out = []
     failed = []
     names = list(dict.fromkeys(lists + list(projects)))
-    for list_name, tasks in _read_lists(g, names).items():
+    read = _read_lists(g, names)
+    # v0.27: requests and solutions read once for the whole list (each to-do used to re-read every request ever made)
+    open_ids = [t["id"] for tasks in read.values() if not isinstance(tasks, Exception) for t in tasks]
+    solutions = svc.store.solutions(owner, open_ids)
+    by_task: dict[str, list[dict]] = {}
+    for r in svc.store.open_requests():
+        by_task.setdefault(r["task_id"], []).append(r)
+    for list_name, tasks in read.items():
         if isinstance(tasks, Exception):
             log.warning("could not read %s: %s", list_name, tasks)
             failed.append(tasks)
@@ -487,8 +531,8 @@ def list_todos(svc, include_projects: bool = True) -> list[dict]:
                 "next_action": m.get("next_action") or "", "recurrence": m.get("recurrence") or "",
                 "who": m.get("who") or "anyone", "quick": (m.get("effort_min") or 30) <= 15,
                 "solution": solutions.get(t["id"]),
-                "request": _request_view(svc, svc.store.request_for_task(t["id"])),
-                "quotes": _quotes(svc, t["id"]),
+                "request": _request_view(svc, (by_task.get(t["id"]) or [None])[0]),
+                "quotes": _quotes_of(svc, by_task.get(t["id"]) or []),
                 "added": (m.get("created_at") or "")[:10],
             })
     order = {"now": 0, "this_week": 1, "this_month": 2, "later": 3, "someday": 4}
@@ -734,6 +778,13 @@ def _quotes(svc, task_id: str) -> list[dict]:
     """When several firms were asked: each one's state, so the replies can be compared side by side."""
     from . import trades
     rs = trades.requests_for_task(svc, task_id)
+    return [_request_view(svc, r) for r in rs] if len(rs) > 1 else []
+
+
+def _quotes_of(svc, open_requests: list[dict]) -> list[dict]:
+    """_quotes for a job's requests already read (newest first, none cancelled or done)."""
+    from . import trades
+    rs = [r for r in open_requests if r["status"] in trades.LIVE_STATUSES]
     return [_request_view(svc, r) for r in rs] if len(rs) > 1 else []
 
 

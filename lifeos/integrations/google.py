@@ -5,6 +5,7 @@ Run scripts/google_auth.py once to create the token file.
 from __future__ import annotations
 
 import base64
+import time
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from zoneinfo import ZoneInfo
@@ -103,6 +104,7 @@ class Google:
         self.gmail_api = services.get("gmail")
         self.sheets_api = services.get("sheets")
         self._list_ids: dict[str, str] = {}
+        self._lists_at: float | None = None  # when the list names were last looked up
 
     # ---------- Sheets: the spreadsheet copy (drive.file reaches only the files Life OS made) ----------
     def has_sheets(self) -> bool:
@@ -141,17 +143,32 @@ class Google:
             api.values().batchUpdate(spreadsheetId=sheet_id, body={"valueInputOption": "RAW", "data": data}).execute()
 
     # ---------- Tasks ----------
-    def _list_id(self, name: str) -> str:
+    LIST_NAMES_SECONDS = 300
+
+    def _list_id(self, name: str, create: bool = False) -> str | None:
+        """The list's id, or None when there's no such list. v0.27: only adding to a list makes it (create=True);
+        reading never does, so a list the person deleted stays deleted and reads of it are empty. A name not seen is
+        looked up again (at most every 5 minutes), so a list made in Google Tasks meanwhile is found, not made twice."""
         if name == DEFAULT_LIST:  # the person's main list, whatever it's called (where Gemini adds to-dos)
             return DEFAULT_LIST
-        if not self._list_ids:
-            for tl in _again(self.tasks_api.tasklists().list(maxResults=100)).get("items", []):
-                self._list_ids[tl["title"].lower()] = tl["id"]
         key = name.lower()
+        if key not in self._list_ids and (self._lists_at is None
+                                          or time.monotonic() - self._lists_at > self.LIST_NAMES_SECONDS):
+            self._list_ids = {tl["title"].lower(): tl["id"]
+                              for tl in _again(self.tasks_api.tasklists().list(maxResults=100)).get("items", [])}
+            self._lists_at = time.monotonic()
         if key not in self._list_ids:
+            if not create:
+                return None
             created = self.tasks_api.tasklists().insert(body={"title": name}).execute()
             self._list_ids[key] = created["id"]
         return self._list_ids[key]
+
+    def _existing(self, list_name: str) -> str:
+        lid = self._list_id(list_name)
+        if lid is None:
+            raise ValueError(f"There's no list called {list_name} in Google Tasks any more.")
+        return lid
 
     def list_names(self) -> list[str]:
         res = _again(self.tasks_api.tasklists().list(maxResults=100))
@@ -168,17 +185,21 @@ class Google:
             body["notes"] = notes
         if due:  # YYYY-MM-DD; Google Tasks stores the date part only
             body["due"] = f"{due}T00:00:00.000Z"
-        return self.tasks_api.tasks().insert(tasklist=self._list_id(list_name), body=body).execute()
+        return self.tasks_api.tasks().insert(tasklist=self._list_id(list_name, create=True), body=body).execute()
 
     def _forget_list_on_404(self, e) -> None:
         """A list deleted or renamed in Google Tasks: look the names up again next time."""
         if _status(e) == 404:
-            self._list_ids.clear()
+            self._list_ids = {}
+            self._lists_at = None
 
     def list_tasks(self, list_name: str, include_completed: bool = False) -> list[dict]:
+        lid = self._list_id(list_name)
+        if lid is None:
+            return []
         try:
             res = _again(self.tasks_api.tasks().list(
-                tasklist=self._list_id(list_name), showCompleted=include_completed, maxResults=100))
+                tasklist=lid, showCompleted=include_completed, maxResults=100))
         except Exception as e:
             self._forget_list_on_404(e)
             raise
@@ -191,9 +212,14 @@ class Google:
         ids: dict[str, str] = {}
         for name in dict.fromkeys(list_names):  # in order, each once
             try:
-                ids[name] = self._list_id(name)
+                lid = self._list_id(name)
             except Exception as e:
                 out[name] = e
+                continue
+            if lid is None:
+                out[name] = []  # no such list (yet): nothing in it
+            else:
+                ids[name] = lid
         names = list(ids)
         for start in range(0, len(names), BATCH_SIZE):
             chunk = names[start:start + BATCH_SIZE]
@@ -213,7 +239,6 @@ class Google:
                     break
                 except Exception as e:  # the batch as a whole failed: once more if it might pass, else every list fails
                     if attempt == 1 and _transient(e):
-                        import time
                         time.sleep(1)
                         continue
                     got = {str(i): e for i in range(len(chunk))}
@@ -239,10 +264,13 @@ class Google:
     def list_changed(self, list_name: str, since_iso: str) -> list[dict]:
         """Tasks changed since a moment (RFC 3339), including ticked-off and deleted ones."""
         out, token = [], None
+        lid = self._list_id(list_name)
+        if lid is None:
+            return out
         while True:
             try:
                 res = _again(self.tasks_api.tasks().list(
-                    tasklist=self._list_id(list_name), showCompleted=True, showHidden=True, showDeleted=True,
+                    tasklist=lid, showCompleted=True, showHidden=True, showDeleted=True,
                     updatedMin=since_iso, maxResults=100, pageToken=token))
             except Exception as e:
                 self._forget_list_on_404(e)
@@ -259,26 +287,28 @@ class Google:
         body = {k: v for k, v in (("title", title), ("notes", notes)) if v is not None}
         if due is not None:
             body["due"] = f"{due}T00:00:00.000Z" if due else None
-        return _again(self.tasks_api.tasks().patch(tasklist=self._list_id(list_name), task=task_id, body=body))
+        return _again(self.tasks_api.tasks().patch(tasklist=self._existing(list_name), task=task_id, body=body))
 
     def complete_task(self, list_name: str, task_id: str) -> dict:
         return _again(self.tasks_api.tasks().patch(
-            tasklist=self._list_id(list_name), task=task_id, body={"status": "completed"}))
+            tasklist=self._existing(list_name), task=task_id, body={"status": "completed"}))
 
     def delete_task(self, list_name: str, task_id: str) -> None:
-        self.tasks_api.tasks().delete(tasklist=self._list_id(list_name), task=task_id).execute()
+        self.tasks_api.tasks().delete(tasklist=self._existing(list_name), task=task_id).execute()
 
     def delete_list(self, list_name: str) -> None:
         """Only for a list Life OS made for itself (the live test's own list); never the person's lists."""
         if list_name == DEFAULT_LIST:
             raise ValueError("Life OS never deletes the main list.")
         list_id = self._list_id(list_name)
+        if list_id is None:
+            return
         self.tasks_api.tasklists().delete(tasklist=list_id).execute()
         self._list_ids.pop(list_name.lower(), None)
 
     def move_task_due(self, list_name: str, task_id: str, due: str) -> dict:
         return _again(self.tasks_api.tasks().patch(
-            tasklist=self._list_id(list_name), task=task_id, body={"due": f"{due}T00:00:00.000Z"}))
+            tasklist=self._existing(list_name), task=task_id, body={"due": f"{due}T00:00:00.000Z"}))
 
     # ---------- Calendar ----------
     @property
