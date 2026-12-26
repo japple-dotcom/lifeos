@@ -232,8 +232,20 @@ jobs:
         env:
           # RELEASE_TOKEN (optional repository secret: a fine-grained token with Contents read/write on this repository
           # only) lets runs started by Claude publish too; GitHub refuses github.token for those (HTTP 403).
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          # An expired or replaced RELEASE_TOKEN is skipped, so Run workflow pressed by Joe still publishes.
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          OWN_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
+          GH_TOKEN="$OWN_TOKEN"
+          if [ -n "$RELEASE_TOKEN" ]; then
+            if GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$REPO" > /dev/null 2>&1; then
+              GH_TOKEN="$RELEASE_TOKEN"
+            else
+              echo "::warning::RELEASE_TOKEN doesn't work (expired or replaced). Publishing with the run's own token."
+            fi
+          fi
+          export GH_TOKEN
           python - <<'PY' > notes.md
           import json
           print(json.load(open("apps/latest.json"))["notes"] or "See CHANGES.md")

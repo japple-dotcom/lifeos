@@ -280,6 +280,9 @@ accessible by integration" to github.token in runs started through the Claude ap
 RELEASE_TOKEN is a fine-grained token ("Life OS releases") that expires: after Joe renews it, run
 `gh workflow run token-check.yml --ref main` (makes and deletes a draft release, says the expiry date; never prints it).
 The token's value is Joe's to paste into GitHub's secret page only, never into chat; this session can't read or set secrets.
+A RELEASE_TOKEN that doesn't work is skipped by Publish (warning, then github.token), so Joe's Run workflow still publishes.
+Since 26 Dec 2026 it's broken (401): Joe couldn't renew it from his phone. Releases: push, then ask Joe to tap GitHub app >
+lifeos > Actions > Workflows > Release > Run workflow.
 
 Cloudflare front door (v0.23, `cloudflare/`): Worker `lifeos` at https://lifeos.joes-house.workers.dev (account
 4abfb947..., workers.dev subdomain `joes-house`), Workers VPC service `lifeos-mac` (01a24d1d-3a84-7ea2-a5d1-0dceb627eb30,
