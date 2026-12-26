@@ -13,6 +13,14 @@ UK = ZoneInfo("Europe/London")
 HANDLED_LABEL = "Life OS/Handled"
 DEFAULT_LIST = "@default"  # each person's main Google Tasks list ("My Tasks"); Gemini adds to-dos here
 
+# v0.27: each request gives up after HTTP_TIMEOUT seconds (the client's own default is 60, all while that person's
+# account lock is held); reads and other repeatable requests are retried on 5xx, 429 and dropped connections, with
+# the client's back-off (about 1 s, then 2 s). Adds, sends and deletes are never retried: a lost reply could
+# otherwise do them twice.
+HTTP_TIMEOUT = 30
+RETRIES = 2
+BATCH_SIZE = 50  # requests per batch (Google allows more; a household has a dozen lists)
+
 TASKS_SCOPE = "https://www.googleapis.com/auth/tasks"
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar"
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify"  # read, label, draft; sending still needs approval
@@ -23,6 +31,41 @@ SCOPES = BASE_SCOPES + [GMAIL_SCOPE]  # everything; each person chooses whether 
 
 def _a1(title: str) -> str:
     return "'" + title.replace("'", "''") + "'"
+
+
+def _authorized_http(creds):
+    """What build() makes for itself, but with a shorter timeout."""
+    import google_auth_httplib2
+    import httplib2
+
+    http = httplib2.Http(timeout=HTTP_TIMEOUT)
+    try:  # as googleapiclient's own build_http(): 308 means "resume upload" to Google, not a redirect
+        http.redirect_codes = http.redirect_codes - {308}
+    except AttributeError:
+        pass
+    return google_auth_httplib2.AuthorizedHttp(creds, http=http)
+
+
+def _again(request):
+    """A request that's safe to repeat (a read, or a patch that sets the same values)."""
+    return request.execute(num_retries=RETRIES)
+
+
+def _status(e) -> int | None:
+    return getattr(getattr(e, "resp", None), "status", None)
+
+
+def _transient(e) -> bool:
+    """Worth one more try: Google busy or rate-limiting, or the connection dropped or timed out."""
+    status = _status(e)
+    if status is not None:
+        return status == 429 or status >= 500
+    return isinstance(e, (OSError, TimeoutError)) or type(e).__name__ in ("ServerNotFoundError", "RemoteDisconnected")
+
+
+def _task_view(t: dict) -> dict:
+    return {"id": t["id"], "title": t.get("title", ""), "notes": t.get("notes", ""),
+            "due": (t.get("due") or "")[:10], "status": t.get("status")}
 
 
 def load_credentials(token_file: str):
@@ -46,13 +89,14 @@ class Google:
 
             creds = load_credentials(token_file)
             granted = set(creds.scopes or [])
+            def make(api: str, version: str):
+                return build(api, version, http=_authorized_http(creds), cache_discovery=False)
+
             services = {
-                "tasks": build("tasks", "v1", credentials=creds, cache_discovery=False),
-                "calendar": build("calendar", "v3", credentials=creds, cache_discovery=False),
-                "gmail": build("gmail", "v1", credentials=creds, cache_discovery=False)
-                if GMAIL_SCOPE in granted else None,
-                "sheets": build("sheets", "v4", credentials=creds, cache_discovery=False)
-                if DRIVE_FILE_SCOPE in granted else None,
+                "tasks": make("tasks", "v1"),
+                "calendar": make("calendar", "v3"),
+                "gmail": make("gmail", "v1") if GMAIL_SCOPE in granted else None,
+                "sheets": make("sheets", "v4") if DRIVE_FILE_SCOPE in granted else None,
             }
         self.tasks_api = services["tasks"]
         self.cal_api = services["calendar"]
@@ -74,7 +118,7 @@ class Google:
         """Each tab replaced by its rows (the first row is the header, frozen); tabs are added and grown as needed.
         Values go in as typed (RAW), so text starting with = is never taken for a formula."""
         api = self.sheets_api.spreadsheets()
-        meta = api.get(spreadsheetId=sheet_id, fields="sheets.properties(sheetId,title,gridProperties)").execute()
+        meta = _again(api.get(spreadsheetId=sheet_id, fields="sheets.properties(sheetId,title,gridProperties)"))
         have = {sh["properties"]["title"]: sh["properties"] for sh in meta.get("sheets", [])}
         requests = []
         for title, rows in tabs.items():
@@ -101,7 +145,7 @@ class Google:
         if name == DEFAULT_LIST:  # the person's main list, whatever it's called (where Gemini adds to-dos)
             return DEFAULT_LIST
         if not self._list_ids:
-            for tl in self.tasks_api.tasklists().list(maxResults=100).execute().get("items", []):
+            for tl in _again(self.tasks_api.tasklists().list(maxResults=100)).get("items", []):
                 self._list_ids[tl["title"].lower()] = tl["id"]
         key = name.lower()
         if key not in self._list_ids:
@@ -110,7 +154,7 @@ class Google:
         return self._list_ids[key]
 
     def list_names(self) -> list[str]:
-        res = self.tasks_api.tasklists().list(maxResults=100).execute()
+        res = _again(self.tasks_api.tasklists().list(maxResults=100))
         return [tl["title"] for tl in res.get("items", [])]
 
     def add_task(self, list_name: str, title: str, notes: str = "", due: str | None = None) -> dict:
@@ -126,23 +170,83 @@ class Google:
             body["due"] = f"{due}T00:00:00.000Z"
         return self.tasks_api.tasks().insert(tasklist=self._list_id(list_name), body=body).execute()
 
+    def _forget_list_on_404(self, e) -> None:
+        """A list deleted or renamed in Google Tasks: look the names up again next time."""
+        if _status(e) == 404:
+            self._list_ids.clear()
+
     def list_tasks(self, list_name: str, include_completed: bool = False) -> list[dict]:
-        res = self.tasks_api.tasks().list(
-            tasklist=self._list_id(list_name), showCompleted=include_completed, maxResults=100
-        ).execute()
-        return [
-            {"id": t["id"], "title": t.get("title", ""), "notes": t.get("notes", ""),
-             "due": (t.get("due") or "")[:10], "status": t.get("status")}
-            for t in res.get("items", [])
-        ]
+        try:
+            res = _again(self.tasks_api.tasks().list(
+                tasklist=self._list_id(list_name), showCompleted=include_completed, maxResults=100))
+        except Exception as e:
+            self._forget_list_on_404(e)
+            raise
+        return [_task_view(t) for t in res.get("items", [])]
+
+    def list_tasks_many(self, list_names: list[str]) -> dict:
+        """v0.27: several lists in one batch request: one round trip to Google instead of one per list. Each name
+        maps to its open tasks (as list_tasks gives them) or to the error that list gave."""
+        out: dict = {}
+        ids: dict[str, str] = {}
+        for name in dict.fromkeys(list_names):  # in order, each once
+            try:
+                ids[name] = self._list_id(name)
+            except Exception as e:
+                out[name] = e
+        names = list(ids)
+        for start in range(0, len(names), BATCH_SIZE):
+            chunk = names[start:start + BATCH_SIZE]
+            got: dict = {}
+            whole_batch_failed = False
+            for attempt in (1, 2):
+                got = {}
+
+                def done(request_id, response, exception, got=got):
+                    got[request_id] = exception if exception is not None else response
+                batch = self.tasks_api.new_batch_http_request(callback=done)
+                for i, name in enumerate(chunk):
+                    batch.add(self.tasks_api.tasks().list(tasklist=ids[name], showCompleted=False, maxResults=100),
+                              request_id=str(i))
+                try:
+                    batch.execute()
+                    break
+                except Exception as e:  # the batch as a whole failed: once more if it might pass, else every list fails
+                    if attempt == 1 and _transient(e):
+                        import time
+                        time.sleep(1)
+                        continue
+                    got = {str(i): e for i in range(len(chunk))}
+                    whole_batch_failed = True
+                    break
+            for i, name in enumerate(chunk):
+                res = got.get(str(i))
+                if isinstance(res, Exception) and not whole_batch_failed and _transient(res):
+                    try:  # one list Google was busy with: that one again, on its own (with retries)
+                        out[name] = self.list_tasks(name)
+                        continue
+                    except Exception as e:
+                        res = e
+                if res is None:
+                    res = RuntimeError(f"No answer from Google for the list {name}")
+                if isinstance(res, Exception):
+                    self._forget_list_on_404(res)
+                    out[name] = res
+                else:
+                    out[name] = [_task_view(t) for t in res.get("items", [])]
+        return out
 
     def list_changed(self, list_name: str, since_iso: str) -> list[dict]:
         """Tasks changed since a moment (RFC 3339), including ticked-off and deleted ones."""
         out, token = [], None
         while True:
-            res = self.tasks_api.tasks().list(
-                tasklist=self._list_id(list_name), showCompleted=True, showHidden=True, showDeleted=True,
-                updatedMin=since_iso, maxResults=100, pageToken=token).execute()
+            try:
+                res = _again(self.tasks_api.tasks().list(
+                    tasklist=self._list_id(list_name), showCompleted=True, showHidden=True, showDeleted=True,
+                    updatedMin=since_iso, maxResults=100, pageToken=token))
+            except Exception as e:
+                self._forget_list_on_404(e)
+                raise
             out += [{"id": t["id"], "title": t.get("title", ""), "notes": t.get("notes", ""),
                      "due": (t.get("due") or "")[:10], "status": t.get("status"), "deleted": bool(t.get("deleted"))}
                     for t in res.get("items", [])]
@@ -155,12 +259,11 @@ class Google:
         body = {k: v for k, v in (("title", title), ("notes", notes)) if v is not None}
         if due is not None:
             body["due"] = f"{due}T00:00:00.000Z" if due else None
-        return self.tasks_api.tasks().patch(tasklist=self._list_id(list_name), task=task_id, body=body).execute()
+        return _again(self.tasks_api.tasks().patch(tasklist=self._list_id(list_name), task=task_id, body=body))
 
     def complete_task(self, list_name: str, task_id: str) -> dict:
-        return self.tasks_api.tasks().patch(
-            tasklist=self._list_id(list_name), task=task_id, body={"status": "completed"}
-        ).execute()
+        return _again(self.tasks_api.tasks().patch(
+            tasklist=self._list_id(list_name), task=task_id, body={"status": "completed"}))
 
     def delete_task(self, list_name: str, task_id: str) -> None:
         self.tasks_api.tasks().delete(tasklist=self._list_id(list_name), task=task_id).execute()
@@ -174,9 +277,8 @@ class Google:
         self._list_ids.pop(list_name.lower(), None)
 
     def move_task_due(self, list_name: str, task_id: str, due: str) -> dict:
-        return self.tasks_api.tasks().patch(
-            tasklist=self._list_id(list_name), task=task_id, body={"due": f"{due}T00:00:00.000Z"}
-        ).execute()
+        return _again(self.tasks_api.tasks().patch(
+            tasklist=self._list_id(list_name), task=task_id, body={"due": f"{due}T00:00:00.000Z"}))
 
     # ---------- Calendar ----------
     @property
@@ -192,10 +294,9 @@ class Google:
         # Days run midnight to midnight UK time (correct in both GMT and BST).
         start = start or datetime.now(UK).replace(hour=0, minute=0, second=0, microsecond=0)
         end = start + timedelta(days=days)
-        res = self.cal_api.events().list(
+        res = _again(self.cal_api.events().list(
             calendarId=calendar_id or self.calendar_id, timeMin=start.isoformat(), timeMax=end.isoformat(),
-            singleEvents=True, orderBy="startTime", maxResults=100,
-        ).execute()
+            singleEvents=True, orderBy="startTime", maxResults=100))
         return [
             {"id": e["id"], "uid": e.get("iCalUID", e["id"]),
              "summary": e.get("summary", ""), "location": e.get("location", ""),
@@ -224,12 +325,11 @@ class Google:
 
     # ---------- Gmail ----------
     def search_mail(self, query: str, limit: int = 15) -> list[dict]:
-        res = self._gmail().users().messages().list(userId="me", q=query, maxResults=limit).execute()
+        res = _again(self._gmail().users().messages().list(userId="me", q=query, maxResults=limit))
         out = []
         for m in res.get("messages", []):
-            full = self._gmail().users().messages().get(
-                userId="me", id=m["id"], format="metadata", metadataHeaders=["From", "Subject", "Date"]
-            ).execute()
+            full = _again(self._gmail().users().messages().get(
+                userId="me", id=m["id"], format="metadata", metadataHeaders=["From", "Subject", "Date"]))
             headers = {h["name"]: h["value"] for h in full.get("payload", {}).get("headers", [])}
             out.append({
                 "id": m["id"], "thread_id": full.get("threadId"),
@@ -243,7 +343,7 @@ class Google:
         if not hasattr(self, "_labels"):
             self._labels = {}
         if name not in self._labels:
-            labels = self._gmail().users().labels().list(userId="me").execute().get("labels", [])
+            labels = _again(self._gmail().users().labels().list(userId="me")).get("labels", [])
             found = next((lb["id"] for lb in labels if lb["name"] == name), None)
             if not found:
                 found = self._gmail().users().labels().create(
@@ -276,7 +376,7 @@ class Google:
     def message_text(self, message_id: str, limit: int = 12000) -> str:
         """The plain text of an email (HTML-only emails are reduced to text)."""
         import re as _re
-        full = self._gmail().users().messages().get(userId="me", id=message_id, format="full").execute()
+        full = _again(self._gmail().users().messages().get(userId="me", id=message_id, format="full"))
 
         def walk(part, want):
             if part.get("mimeType") == want and part.get("body", {}).get("data"):
@@ -298,7 +398,7 @@ class Google:
         return text.strip()[:limit]
 
     def get_draft(self, draft_id: str) -> dict:
-        d = self._gmail().users().drafts().get(userId="me", id=draft_id, format="full").execute()
+        d = _again(self._gmail().users().drafts().get(userId="me", id=draft_id, format="full"))
         payload = d.get("message", {}).get("payload", {})
         headers = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
 
@@ -332,8 +432,8 @@ class Google:
         return self.send_draft(d["id"])
 
     def thread_messages(self, thread_id: str) -> list[dict]:
-        t = self._gmail().users().threads().get(userId="me", id=thread_id, format="metadata",
-                                                metadataHeaders=["From", "Date", "Subject"]).execute()
+        t = _again(self._gmail().users().threads().get(userId="me", id=thread_id, format="metadata",
+                                                       metadataHeaders=["From", "Date", "Subject"]))
         out = []
         for m in t.get("messages", []):
             headers = {h["name"]: h["value"] for h in m.get("payload", {}).get("headers", [])}
@@ -346,7 +446,7 @@ class Google:
         """False once the draft has been sent or deleted in Gmail."""
         from googleapiclient.errors import HttpError
         try:
-            self._gmail().users().drafts().get(userId="me", id=draft_id, format="minimal").execute()
+            _again(self._gmail().users().drafts().get(userId="me", id=draft_id, format="minimal"))
             return True
         except HttpError as e:
             if getattr(getattr(e, "resp", None), "status", None) == 404:

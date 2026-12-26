@@ -436,6 +436,20 @@ def _bucket(meta: dict, due: str, today: date) -> tuple[str, int]:
             "someday": "someday"}.get(meta.get("timescale") or "this_month", "this_month"), None
 
 
+def _read_lists(g, names: list[str]) -> dict:
+    """Each list's tasks, or the error it gave. v0.27: in one batch request when the account can (accounts.py)."""
+    many = getattr(g, "list_tasks_many", None)
+    if many is not None:
+        return many(names)
+    out: dict = {}
+    for name in dict.fromkeys(names):
+        try:
+            out[name] = g.list_tasks(name)
+        except Exception as e:
+            out[name] = e
+    return out
+
+
 def list_todos(svc, include_projects: bool = True) -> list[dict]:
     """Every open household to-do with its details, sorted the way a person would tackle them."""
     if not svc.google:
@@ -449,12 +463,11 @@ def list_todos(svc, include_projects: bool = True) -> list[dict]:
     today = today_local(svc.settings)
     out = []
     failed = []
-    for list_name in lists + list(projects):
-        try:
-            tasks = g.list_tasks(list_name)
-        except Exception as e:
-            log.warning("could not read %s: %s", list_name, e)
-            failed.append(e)
+    names = list(dict.fromkeys(lists + list(projects)))
+    for list_name, tasks in _read_lists(g, names).items():
+        if isinstance(tasks, Exception):
+            log.warning("could not read %s: %s", list_name, tasks)
+            failed.append(tasks)
             continue
         project = projects.get(list_name)
         open_steps = sorted((metas.get((owner, t["id"]), {}).get("step") or 999, t["id"]) for t in tasks) if project else []
@@ -482,7 +495,7 @@ def list_todos(svc, include_projects: bool = True) -> list[dict]:
     # urgent things first within "now" (a leak with no date beats a hedge that's due today)
     out.sort(key=lambda x: (order[x["bucket"]], x["priority"] if x["bucket"] == "now" else 0,
                             x["days"] if x["days"] is not None else 99, x["priority"], x["effort_min"]))
-    if failed and len(failed) == len(lists) + len(projects):
+    if failed and len(failed) == len(names):
         raise failed[-1]  # v0.26.4: no list could be read (an expired Google sign-in): say so, not "Nothing to do"
     return out
 
@@ -666,10 +679,11 @@ ACTION_WORDS = {"arrange": "Send the email", "buy": "Choose and buy", "question"
                 "do": "See the steps", "book": "See how to book", "info": "Open"}
 
 
-def next_up(svc, limit: int = 3) -> list[dict]:
-    """The few jobs worth doing next: due or this week, not waiting on someone else, most important first."""
+def next_up(svc, limit: int = 3, items: list[dict] | None = None) -> list[dict]:
+    """The few jobs worth doing next: due or this week, not waiting on someone else, most important first.
+    items: list_todos(svc) when the caller has it already (Today reads the lists once, not twice)."""
     out = []
-    for t in list_todos(svc):
+    for t in (items if items is not None else list_todos(svc)):
         if t["bucket"] not in ("now", "this_week"):
             continue
         r = t["request"]

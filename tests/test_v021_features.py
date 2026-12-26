@@ -54,7 +54,7 @@ class Call:
     def __init__(self, log, name, kw, result=None):
         self.log, self.name, self.kw, self.result = log, name, kw, result
 
-    def execute(self):
+    def execute(self, num_retries=0):
         self.log.append((self.name, self.kw))
         return self.result() if callable(self.result) else (self.result or {})
 

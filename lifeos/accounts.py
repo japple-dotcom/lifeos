@@ -46,12 +46,49 @@ class _Serialised:
                     if hit and time.monotonic() - hit[0] < self.CACHE_SECONDS:
                         return copy.deepcopy(hit[1])
                     result = attr(*args, **kwargs)
-                    self._cache[key] = (time.monotonic(), copy.deepcopy(result))
+                    self._remember(key, result)
                     return result
                 if name in self.WRITES:
                     self._cache.clear()
                 return attr(*args, **kwargs)
         return call
+
+    def _remember(self, key, result) -> None:
+        now = time.monotonic()
+        if len(self._cache) > 200:  # keys with dates in them (calendar look-ups) would otherwise pile up for good
+            self._cache = {k: v for k, v in self._cache.items() if now - v[0] < self.CACHE_SECONDS}
+        self._cache[key] = (now, copy.deepcopy(result))
+
+    def list_tasks_many(self, list_names) -> dict:
+        """v0.27: several lists at once (one batch request to Google for the ones not remembered). Each name maps to
+        its tasks or to the error that list gave; lists read this way are remembered as list_tasks(name) is."""
+        with self._lock:
+            out: dict = {}
+            missing = []
+            now = time.monotonic()
+            for name in dict.fromkeys(list_names):
+                hit = self._cache.get(("list_tasks", (name,), ()))
+                if hit and now - hit[0] < self.CACHE_SECONDS:
+                    out[name] = copy.deepcopy(hit[1])
+                else:
+                    missing.append(name)
+            if missing:
+                many = getattr(self._inner, "list_tasks_many", None)
+                if many is not None:
+                    got = many(missing)
+                else:  # a client without batches (the demo, tests): one at a time
+                    got = {}
+                    for name in missing:
+                        try:
+                            got[name] = self._inner.list_tasks(name)
+                        except Exception as e:
+                            got[name] = e
+                for name in missing:
+                    res = got.get(name, RuntimeError(f"No answer for the list {name}"))
+                    if not isinstance(res, Exception):
+                        self._remember(("list_tasks", (name,), ()), res)
+                    out[name] = res
+            return {name: out[name] for name in dict.fromkeys(list_names)}
 
     def forget(self) -> None:
         with self._lock:

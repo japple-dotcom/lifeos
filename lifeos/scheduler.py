@@ -68,7 +68,10 @@ def tell_loop_failed(agent, name: str, e: Exception) -> None:
 
 def start_scheduler(agent) -> BackgroundScheduler:
     s = agent.svc.settings
-    sched = BackgroundScheduler(timezone=s.tz)
+    # v0.27: a job that starts a little late (a busy moment on a small server) still runs instead of being skipped
+    # (APScheduler's own default allows 1 second); runs that pile up are merged into one.
+    sched = BackgroundScheduler(timezone=s.tz, job_defaults={"misfire_grace_time": 300, "coalesce": True,
+                                                            "max_instances": 1})
     for name, loop in s.loops.items():
         sched.add_job(run_loop, CronTrigger.from_crontab(loop["cron"], timezone=s.tz),
                       args=[agent, name, loop], id=name, max_instances=1, coalesce=True,

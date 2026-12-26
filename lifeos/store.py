@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+log = logging.getLogger("lifeos.store")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pending_actions (
@@ -246,6 +249,18 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._lock:
+            # v0.27: a write-ahead log, so a change is one append instead of several waits for the disk while every
+            # request waits on the lock (the server's disk is slow to confirm writes). After a crash or power cut the
+            # database stays whole; at worst the last moment's changes are lost. Backups use the backup API, which
+            # includes the log; a restore moves the old database's -wal/-shm files aside with it (offsite.py).
+            if path != ":memory:":
+                try:
+                    self._db.execute("PRAGMA journal_mode=WAL")
+                except sqlite3.DatabaseError as e:  # a file system that can't share memory: the old way still works
+                    log.warning("database stays in rollback-journal mode: %s", e)
+            self._db.execute("PRAGMA synchronous=NORMAL")
+            self._db.execute("PRAGMA busy_timeout=5000")  # another program reading it (a backup check) waits, not fails
+            self._db.execute("PRAGMA temp_store=MEMORY")
             self._db.executescript(SCHEMA)
             cols = {r[1] for r in self._db.execute("PRAGMA table_info(pending_actions)")}
             if "expires_at" not in cols:  # databases created by v0.1-0.3

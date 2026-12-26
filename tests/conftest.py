@@ -23,6 +23,34 @@ def _restore_environment():
     os.environ.update(saved)
 
 
+@pytest.fixture(autouse=True)
+def _no_internet(monkeypatch):
+    """v0.27: tests never reach the internet, so they give the same answer anywhere and can't touch a real account.
+    Only this computer's own addresses answer (the browser tests' local server); anything else fails at once, the
+    way a dropped connection would."""
+    import socket
+    for var in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
+
+    def local(sock, address) -> bool:
+        if sock.family == getattr(socket, "AF_UNIX", None):
+            return True
+        host = address[0] if isinstance(address, tuple) else address
+        return isinstance(host, str) and (host in ("localhost", "::1") or host.startswith("127."))
+
+    def connect(sock, address):
+        if local(sock, address):
+            return real_connect(sock, address)
+        raise OSError(f"Tests don't use the internet (tried {address[0] if isinstance(address, tuple) else address})")
+
+    def connect_ex(sock, address):
+        return real_connect_ex(sock, address) if local(sock, address) else 111  # ECONNREFUSED
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+
+
 class FakeHA:
     def __init__(self):
         self.calls = []

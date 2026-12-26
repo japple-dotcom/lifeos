@@ -467,9 +467,10 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
                 warnings.append(f"Calendar: {aierrors.explain_google(e)}")
             try:
                 # The few jobs worth doing next (with their main action), then anything else due or overdue.
-                next_up = todos.next_up(svc)
+                items = todos.list_todos(svc)
+                next_up = todos.next_up(svc, items=items)
                 shown = {n["id"] for n in next_up}
-                for t in todos.with_my_tasks(svc, person, todos.list_todos(svc)):
+                for t in todos.with_my_tasks(svc, person, items):
                     if t["bucket"] == "now" and t["id"] not in shown:
                         tasks.append({**t, "overdue": t["days"] is not None and t["days"] < 0})
                 tasks = tasks[:8]

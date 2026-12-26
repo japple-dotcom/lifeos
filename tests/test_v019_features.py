@@ -134,9 +134,10 @@ def test_phone_access_runs_tailscale_serve_and_saves_the_address(svc):
 
 
 # ---------- Christmas ----------
-def test_christmas_budgets_cards_dates_and_todos(svc):
+def test_christmas_budgets_cards_dates_and_todos(svc, monkeypatch):
     from lifeos import christmas, profiles
-    t = today(svc)
+    t = date(2026, 11, 20)  # v0.27: a fixed day in the run-up (school events are only looked for until Christmas Eve)
+    monkeypatch.setattr(christmas, "_today", lambda svc: t)
     profiles.save(svc, "Grandma", likes="gardening, crosswords", sizes="M", wishlist=[{"title": "Kindle"}])
     christmas.set_budget(svc, 300, t.year)
     christmas.add_person(svc, "Ava", 100, t.year)

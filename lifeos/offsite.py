@@ -273,6 +273,12 @@ def apply_pending(home: Path | None = None) -> str:
         if cur.exists():
             (keep / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(cur), str(keep / rel))
+        if rel == "data/lifeos.db":  # v0.27: the old database's write-ahead log goes with it, never onto the restored one
+            for side in ("-wal", "-shm"):
+                old = home / (rel + side)
+                if old.exists():
+                    (keep / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(old), str(keep / (rel + side)))
         cur.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(cur))
     # the passphrase stays: it was never in the backup
