@@ -85,16 +85,29 @@
     $("#ask-form").addEventListener("submit", (ev) => { ev.preventDefault(); respond($("#ask-text").value); $("#ask-text").value = ""; });
   }
 
+  // v0.27: one refresh at a time, each given 20 seconds; "Life OS is off" (the front door's answer) or an error page
+  // is never taken for real data (it used to blank the display and make Ask answer from nothing)
+  let loading = false, lastAt = null;
   async function load() {
+    if (loading) return;
+    loading = true;
     let data;
     try {
-      const res = await fetch("/api/wall", { credentials: "same-origin" });
+      const ctrl = window.AbortController ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+      let res;
+      try { res = await fetch("/api/wall", { credentials: "same-origin", signal: ctrl ? ctrl.signal : undefined }); }
+      finally { if (timer) clearTimeout(timer); }
       if (res.status === 401) return showLogin();
+      if (!res.ok || res.headers.get("X-LifeOS-Offline")) throw new Error("not reachable");
       data = await res.json();
-      last = data;
+      last = data; lastAt = new Date();
     } catch {
-      $("#updated").textContent = "Offline: showing the last update";
+      const when = lastAt ? ` from ${lastAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : "";
+      $("#updated").textContent = `Can't reach Life OS: showing the update${when}`;
       return;
+    } finally {
+      loading = false;
     }
     $("#wall-login").hidden = true;
     $("#wall").hidden = false;
@@ -222,6 +235,6 @@
   setupAsk();
   setInterval(tick, 5000);
   load();
-  setInterval(load, 60000);
+  setInterval(() => { if (document.visibilityState === "visible") load(); }, 60000);  // v0.27: not while hidden
   keepAwake();
 })();

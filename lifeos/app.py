@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html import escape
 
 from fastapi import Body, Cookie, Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -40,6 +40,28 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 log = logging.getLogger("lifeos.app")
 logging.getLogger("apscheduler").setLevel(logging.WARNING)  # keep the log readable
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"  # = paths.web_dir()
+_SW_TEXT: dict = {}
+APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+           "media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+           "frame-ancestors 'none'; form-action 'self'; worker-src 'self'")
+
+
+def _service_worker_text() -> str:
+    """web/sw.js with CACHE = "lifeos-shell-<version>-<fingerprint of every file in web/>" (worked out once)."""
+    if "text" not in _SW_TEXT:
+        import hashlib
+
+        from . import __version__
+        digest = hashlib.sha256()
+        for f in sorted(WEB_DIR.rglob("*")):
+            if f.is_file() and f.name != "sw.js" and f.suffix in (".html", ".js", ".css", ".png", ".webmanifest", ".svg"):
+                digest.update(f.relative_to(WEB_DIR).as_posix().encode())
+                digest.update(f.read_bytes())
+        text = (WEB_DIR / "sw.js").read_text()
+        text = re.sub(r'const CACHE = "lifeos-shell-[^"]*";',
+                      f'const CACHE = "lifeos-shell-{__version__}-{digest.hexdigest()[:10]}";', text, count=1)
+        _SW_TEXT["text"] = text
+    return _SW_TEXT["text"]
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "[::1]")
 DISPLAY = "display"  # the read-only kitchen wall display: can view /api/wall and nothing else
 KIDS = "kids"  # the kitchen tablet in kids' mode: the wall display, plus ticking chores (never paying, never anything else)
@@ -289,6 +311,8 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         response = await call_next(request)
         if request.url.path.startswith("/app"):
             response.headers["Cache-Control"] = "no-cache"
+            # v0.27: the app's pages run only their own scripts (a planted javascript: link or script can't run)
+            response.headers.setdefault("Content-Security-Policy", APP_CSP)
         # Life OS's own answer (the Cloudflare front door tells these apart from "the computer is off")
         response.headers["X-LifeOS"] = __version__
         return response
@@ -393,6 +417,13 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         return RedirectResponse("/app/")
 
     if WEB_DIR.exists():
+        @app.get("/app/sw.js", include_in_schema=False)
+        def service_worker():
+            """v0.27: the service worker, with its cache named after this version and a fingerprint of the app's
+            files, so any change to them reaches phones (the name used to be bumped by hand)."""
+            return Response(_service_worker_text(), media_type="text/javascript",
+                            headers={"Cache-Control": "no-cache"})
+
         app.mount("/app", StaticFiles(directory=WEB_DIR, html=True), name="app")
 
     # ---------- sign in ----------

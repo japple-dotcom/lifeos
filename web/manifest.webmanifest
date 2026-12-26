@@ -60,7 +60,7 @@
     {
       "name": "Shopping list",
       "short_name": "Lists",
-      "url": "/app/#tasks",
+      "url": "/app/#lists",
       "icons": [
         {
           "src": "icons/icon-192.png",

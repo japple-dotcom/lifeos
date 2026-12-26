@@ -794,3 +794,15 @@ dialog.sheet.search-sheet::before { display: none; }
 .xmas-line a { display: flex; align-items: center; min-height: 3.5rem; padding: 0.6rem 1rem; border-radius: var(--radius);
   background: var(--accent-soft); color: var(--text); text-decoration: none; font-weight: 600; }
 .bins-note, #radio-today { border-radius: var(--radius); }
+
+/* v0.27: "Life OS has been updated" banner */
+.update-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  z-index: 60; display: flex; align-items: center; gap: .75rem; padding: .5rem .75rem .5rem 1rem; border-radius: 1rem;
+  background: var(--inverse); color: var(--on-inverse); box-shadow: 0 4px 16px rgba(0,0,0,.25);
+  max-width: calc(100vw - 2rem); }
+.update-banner .btn { min-height: 48px; }
+
+/* v0.27: every tap target at least 48px tall (WCAG 2.2 target size; a few were 44px) */
+.linkish, .contact-actions .linkish, .todo-more > summary, .shop-links a, .shop-links .linkish, .list-due > summary,
+.toast-btn { min-height: 3rem; }
+.linkish { display: inline-flex; align-items: center; }

@@ -4,6 +4,13 @@
 
   // ---------- helpers ----------
   const $ = (sel) => document.querySelector(sel);
+  // v0.27: links and sources made from data are only ever web, email, phone, Android app, in-app or relative addresses
+  // (never javascript: and the like; browsers ignore spaces and control characters inside a scheme, so this does too)
+  const unsafeUrl = (v) => {
+    const t = String(v).replace(/[\u0000-\u0020]+/g, "");
+    const m = /^([a-z][a-z0-9+.-]*):/i.exec(t);
+    return !!m && !/^(https?|mailto|tel|sms|intent|blob)$/i.test(m[1]) && !/^data:image\//i.test(t);
+  };
   const el = (tag, attrs = {}, ...children) => {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -11,11 +18,13 @@
       if (k === "class") node.className = v;
       else if (k === "text") node.textContent = v;
       else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else if ((k === "href" || k === "src" || k === "action") && unsafeUrl(v)) continue;  // v0.27: no javascript: links
       else node.setAttribute(k, v === true ? "" : v);
     }
     for (const c of children.flat()) if (c !== null && c !== undefined) node.append(c);
     return node;
   };
+  const reduceMotion = () => !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const prefs = {
     get(k, d) { try { const v = localStorage.getItem("lifeos." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem("lifeos." + k, JSON.stringify(v)); } catch { /* storage may be off */ } },
@@ -86,6 +95,15 @@
       offlineAt = 0;
     },
   };
+  // v0.27: the page's other scripts (deferred, after this one) have all run once DOMContentLoaded fires
+  const allScriptsRun = new Promise((r) => {
+    if (document.readyState === "complete") r();
+    else document.addEventListener("DOMContentLoaded", r, { once: true });
+  });
+  // v0.27: requests started at start-up and used by the first screen, so it doesn't ask again (or wait to ask)
+  const early = {};
+  function fetchEarly(path) { early[path] = api(path); early[path].catch(() => {}); }
+  function useEarly(path) { const p = early[path]; delete early[path]; return p; }
   const COMPUTER_OFF = "Can't reach Life OS: its computer is off, asleep or offline. What you add or tick is kept on this phone and sent when it's back.";
   async function api(path, opts = {}) {
     const init = { credentials: "same-origin", ...opts, headers: { ...(opts.headers || {}) } };
@@ -94,12 +112,15 @@
       init.headers["Content-Type"] = "application/json";
     }
     const keep = (opts.method || "GET").toUpperCase() === "GET" && OFFLINE_PATHS.some((r) => r.test(path));
-    // opts.timeout (ms): a slow answer counts as no answer, so the caller can keep the change on this phone instead
+    // opts.timeout (ms): a slow answer counts as no answer, so the caller can keep the change on this phone instead.
+    // v0.27: the screens this phone keeps a copy of give up after 12 seconds and show that copy (a weak signal that
+    // passes nothing used to leave them spinning for ever)
+    const limit = opts.timeout || (keep ? 12000 : 0);
     let res, timer, slow = false;
-    if (opts.timeout && window.AbortController) {
+    if (limit && window.AbortController) {
       const ctrl = new AbortController();
       init.signal = ctrl.signal;
-      timer = setTimeout(() => { slow = true; ctrl.abort(); }, opts.timeout);
+      timer = setTimeout(() => { slow = true; ctrl.abort(); }, limit);
     }
     const unreachable = (why) => {
       const copy = keep && offlineCopy.load(path);
@@ -118,6 +139,10 @@
     if (res.status === 401 && !opts.signingIn) { offlineCopy.clear(); throw new AuthError("Please sign in"); }
     let data = null;
     try { data = await res.json(); } catch { /* not json */ }
+    // v0.27: a page that isn't Life OS's answer (a Wi-Fi sign-in page, say) counts as no connection, never as data
+    if (res.ok && data === null && !/json/i.test(res.headers.get("content-type") || "")) {
+      return unreachable("Life OS didn't answer: this network may need you to sign in to it first.");
+    }
     if (!res.ok) {
       const d = data && data.detail;
       throw new Error(typeof d === "string" ? d : d ? "Something in that form isn't right. Check it and try again." : `Something went wrong (${res.status}).`);
@@ -137,7 +162,13 @@
   const outbox = {
     all() { try { return JSON.parse(localStorage.getItem(OUTBOX) || "[]"); } catch { return []; } },
     save(items) { try { localStorage.setItem(OUTBOX, JSON.stringify(items)); } catch { /* storage full or blocked */ } showOutbox(); },
-    add(path, body, label) { const items = outbox.all(); items.push({ path, body, label, at: Date.now() }); outbox.save(items); },
+    // v0.27: each entry has its own id, so sending one never drops another added meanwhile
+    add(path, body, label) {
+      const items = outbox.all();
+      items.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, path, body, label, at: Date.now() });
+      outbox.save(items);
+    },
+    remove(id) { outbox.save(outbox.all().filter((i) => (i.id || `${i.at}:${i.path}`) !== id)); },
   };
   function showOutbox() {
     const n = outbox.all().length, b = $("#outbox-banner");
@@ -172,19 +203,20 @@
   let flushing = false;
   async function flushOutbox() {
     if (flushing) return 0;
-    let items = outbox.all();
-    if (!items.length) return 0;
+    if (!outbox.all().length) return 0;
     flushing = true;
     let sent = 0;
     try {
-      while (items.length) {
-        const it = items[0];
+      // v0.27: the saved list is read afresh each time round, and only the entry that went is taken off it (anything
+      // added while these were sending used to be overwritten and lost)
+      for (let it = outbox.all()[0]; it; it = outbox.all()[0]) {
+        const key = it.id || `${it.at}:${it.path}`;
         try { await api(it.path, { method: "POST", body: it.body, timeout: 20000 }); sent++; }
         catch (e) {
           if (e instanceof OfflineError || e instanceof AuthError) break;
           toast(`Couldn't save "${it.label}": ${e.message}`, true);  // e.g. already ticked elsewhere: drop it
         }
-        items = items.slice(1); outbox.save(items);
+        outbox.remove(key);
       }
     } finally { flushing = false; }
     if (sent) {
@@ -259,8 +291,17 @@
   const views = ["login", "today", "ask", "tasks", "lists", "home", "settings"];
   // v0.26: To-do and Lists are two tabs over the old To-do screen's sections; Money and Renewals open from Home
   const TASK_SECS = ["todo", "predicted", "week", "projects"], LIST_SECS = ["lists", "meals"];
+  // v0.27: Home and Settings keep what they showed for a minute while moving between their groups and pages (each
+  // visit, and each Back, used to ask for every part again: about 28 requests for Home, 15 for Settings). A change
+  // made on a part still reloads that part; leaving for another tab and coming back after a minute loads afresh.
+  const loadedAt = { home: 0, settings: 0 };
+  const recently = (view, fn) => () => {
+    if (Date.now() - loadedAt[view] < 60000) return;
+    loadedAt[view] = Date.now();
+    return fn();
+  };
   const loaders = { today: loadToday, ask: loadAsk, tasks: () => showSec(state.sec), lists: () => showSec(state.sec),
-    home: loadHome, settings: loadSettings };
+    home: recently("home", loadHome), settings: recently("settings", loadSettings) };
   const Shell = window.LifeOSShell;
 
   // Routes: #today #ask #tasks[/<id>][?sec=] #lists[?sec=&list=] #home[/<group>] #page/<id> #settings.
@@ -388,12 +429,32 @@
     $("#rate-down").onclick = rate(-1, `Noted: ${r.dinner} won't be suggested`);
     $("#rate-skip").onclick = rate(0, "");
   }
+  let todayShown = false;
   async function loadToday(fresh = false) {
     $("#today-date").textContent = ukDate(new Date());
     const warnings = $("#today-warnings");
+    // v0.27: the first time Today opens, this phone's last copy of it (from earlier today) shows straight away, marked
+    // as updating, while the new one comes; asked for at start-up alongside who's signed in (useEarly)
+    if (!todayShown && fresh !== true) {
+      const copy = offlineCopy.load("/api/today");
+      if (copy && copy.data && Date.now() - copy.at < 12 * 3600 * 1000
+          && new Date(copy.at).toDateString() === new Date().toDateString()) {
+        try { renderToday(copy.data, true); } catch { /* an older copy's shape: just wait for the new one */ }
+      }
+    }
     let data;
-    try { data = await api(`/api/today${fresh === true ? "?fresh=1" : ""}`); }
-    catch (e) { if (e instanceof AuthError) return showLogin(); warnings.replaceChildren(el("p", { class: "notice", text: e.message })); return; }
+    try { data = await (fresh === true ? api("/api/today?fresh=1") : (useEarly("/api/today") || api("/api/today"))); }
+    catch (e) {
+      $("#view-today").removeAttribute("aria-busy");
+      if (e instanceof AuthError) return showLogin();
+      warnings.replaceChildren(el("p", { class: "notice", text: e.message }));
+      return;
+    }
+    renderToday(data, false);
+  }
+  function renderToday(data, stale) {
+    const view = $("#view-today"), warnings = $("#today-warnings");
+    if (stale) view.setAttribute("aria-busy", "true"); else { view.removeAttribute("aria-busy"); todayShown = true; }
     const hour = new Date().getHours();
     const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
     $("#today-title").textContent = `${greet}, ${data.name}`;
@@ -402,9 +463,10 @@
       notices.unshift(el("p", { class: "notice" }, "Life OS setup isn't finished, so some things won't work yet. ",
         el("a", { href: "#settings", text: "See what's needed in Settings" }), "."));
     }
+    if (stale) notices.unshift(el("p", { class: "meta updating", text: "Updating…" }));
     warnings.replaceChildren(...notices);
 
-    renderChecklist();
+    if (!stale) renderChecklist();
 
     // latest briefing from the scheduled routines
     const bb = $("#brief-block");
@@ -456,7 +518,7 @@
 
     // approvals
     const ab = $("#approvals-block"), al = $("#approvals-list");
-    ab.hidden = data.approvals.length === 0;
+    ab.hidden = stale || data.approvals.length === 0;  // approvals only from the new copy: never act on an old one
     al.replaceChildren(...data.approvals.map((a) => {
       const full = a.reason || (a.args && a.args.summary) || a.tool.replace(/_/g, " ");
       const [what, ...rest] = full.split("\n");
@@ -497,7 +559,7 @@
     $("#chores-list").replaceChildren(...(data.chores.length ? data.chores.map((c) => el("li", {},
       el("span", { text: c.chore }), el("span", { class: "meta", text: ` · ${c.who || "someone"}, ${new Date(c.at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` })))
       : [el("li", { class: "empty", text: "No chores logged yet." })]));
-    hook("today", data);
+    if (!stale) hook("today", data);
   }
   $("#today-refresh").addEventListener("click", (ev) => busy(ev.currentTarget, async () => { await loadToday(true); toast("Up to date"); }));
 
@@ -1005,16 +1067,32 @@
     return wrap;
   }
 
-  let solvePoll = null;
+  let solvePoll = null, solveTries = 0;
+  // v0.27: "Working out options…" is looked at again after 4, 8, then 15 seconds, for at most 2 minutes, never while
+  // something on the list is being typed in or the app is in the background (it used to reload every 4 seconds for
+  // ever, wiping what was being typed)
+  const typingInList = () => { const a = document.activeElement; return !!(a && a.closest && a.closest("#todo-groups form, #todo-groups textarea, #todo-groups input, .reminder-form")); };
   function pollIfSolving(items, reload) {
     clearTimeout(solvePoll);
-    if (items.some((t) => t.solution && t.solution.status === "working")) { solvePoll = setTimeout(reload, 4000); return; }
+    if (items.some((t) => t.solution && t.solution.status === "working")) {
+      if (solveTries >= 12) return;
+      const wait = [4000, 8000][solveTries] || 15000;
+      solveTries++;
+      solvePoll = setTimeout(() => {
+        if ($("#view-tasks").hidden && $("#view-today").hidden) { solveTries = 0; return; }  // left the list: stop
+        if (document.visibilityState !== "visible" || typingInList()) { solveTries--; pollIfSolving(items, reload); return; }
+        reload();
+      }, wait);
+      return;
+    }
+    solveTries = 0;
     // Waiting for a tradesperson: look again every 30 seconds while the list is on screen and nobody is typing
     if (items.some((t) => t.request && (t.request.status === "sent" || t.request.status === "chased"))) {
       const state = (list) => list.filter((t) => t.request).map((t) => `${t.id}:${t.request.status}`).join();
       const before = state(items);
       solvePoll = setTimeout(async () => {
         if ($("#view-tasks").hidden) return;
+        if (document.visibilityState !== "visible") { pollIfSolving(items, reload); return; }  // v0.27: not in the background
         const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest("form");
         if (typing || document.querySelector(".reminder-form")) { pollIfSolving(items, reload); return; }
         let fresh;
@@ -1068,9 +1146,24 @@
   }
   let lastTodoData = null;
   async function loadTodos() {
+    // v0.27: the first time this session, this phone's last copy shows at once (marked as updating) while the new
+    // one comes
+    const groups = $("#todo-groups");
+    if (!lastTodoData) {
+      const copy = offlineCopy.load("/api/todos");
+      if (copy && copy.data && Date.now() - copy.at < 12 * 3600 * 1000) {
+        try {
+          lastTodoData = copy.data; state.todos = copy.data.todos;
+          filterOptions(copy.data.categories);
+          renderTodos(copy.data);
+          groups.setAttribute("aria-busy", "true");
+        } catch { lastTodoData = null; }
+      }
+    }
     let data;
     try { data = await api("/api/todos"); }
     catch (e) {
+      groups.removeAttribute("aria-busy");
       if (e instanceof AuthError) return showLogin();
       // v0.26.4: an expired Google sign-in says so (with the way to fix it), never "Nothing to do"
       $("#todo-groups").replaceChildren(el("div", { class: "notice stack", role: "alert" }, el("p", { text: e.message }),
@@ -1080,6 +1173,7 @@
     lastTodoData = data; state.todos = data.todos;
     filterOptions(data.categories);
     renderTodos(data);
+    groups.removeAttribute("aria-busy");
     focusAskedTodo(data);
     pollIfSolving(data.todos, loadTodos);
   }
@@ -1374,7 +1468,7 @@
   function addMsg(who, text, cls) {
     const m = el("div", { class: `msg ${cls}` }, el("span", { class: "who", text: who }), document.createTextNode(text));
     chat.append(m);
-    m.scrollIntoView({ block: "end", behavior: "smooth" });
+    m.scrollIntoView({ block: "end", behavior: reduceMotion() ? "auto" : "smooth" });  // v0.27: respects reduced motion
     return m;
   }
   let askLoading = null;
@@ -1384,8 +1478,11 @@
     askLoading = (async () => {
       try {
         const { turns } = await api("/api/conversation");
+        // v0.27: the earlier conversation goes in before anything asked meanwhile (it used to replace it)
+        const asked = [...chat.children];
         chat.replaceChildren();
         for (const t of turns) addMsg(t.role === "user" ? "You" : "Life OS", t.text, t.role === "user" ? "me" : "ai");
+        chat.append(...asked);
         $("#suggestions").hidden = turns.length > 0;
         $("#new-chat").hidden = turns.length === 0;
       } catch (e) { if (e instanceof AuthError) showLogin(); }
@@ -1473,16 +1570,20 @@
   }
 
   // ---------- Lists ----------
+  let listTicket = 0;
   async function loadLists() {
     const select = $("#list-select");
     const ul = $("#task-list");
+    const mine = ++listTicket;  // v0.27: only the newest request draws (a slow older one used to undo a list change)
     let data;
     try { data = await api(`/api/tasks?list_name=${encodeURIComponent(state.currentList)}&owner=${state.listOwner}`); }
     catch (e) {
+      if (mine !== listTicket) return;
       if (e instanceof AuthError) return showLogin();
       if (state.listOwner !== "shared") { state.listOwner = "shared"; prefs.set("listOwner", "shared"); return loadLists(); }
       ul.replaceChildren(el("li", { class: "empty", text: e.message })); return;
     }
+    if (mine !== listTicket) return;
     const groups = data.groups || [{ owner: "shared", label: "Shared lists", lists: data.lists }];
     select.replaceChildren(...(groups.length > 1
       ? groups.map((g) => el("optgroup", { label: g.label }, ...g.lists.map((l) => el("option", { value: `${g.owner}|${l}`, text: l }))))
@@ -1976,8 +2077,8 @@
   $("#leaving-check").addEventListener("click", (ev) => busy(ev.currentTarget, renderLeaving));
 
   $("#plan-meals").addEventListener("click", () => {
-    location.hash = "#ask";
-    setTimeout(() => send("Plan dinners for the next 7 days. Keep any dinners already planned, fill the gaps around busy evenings in the calendar using our favourite meals, and add the ingredients to Shopping."), 150);
+    // v0.27: through askNow, so the question waits for the conversation to load instead of being wiped by it
+    askNow("Plan dinners for the next 7 days. Keep any dinners already planned, fill the gaps around busy evenings in the calendar using our favourite meals, and add the ingredients to Shopping.");
   });
   async function loadCars() {
     let c;
@@ -2702,6 +2803,19 @@
     const reg = await navigator.serviceWorker.ready;
     return reg.pushManager.getSubscription();
   }
+  // v0.27: once a day, this phone's notification address is sent again (the phone can change it, or Life OS can
+  // drop it after a failed send; notifications then stopped while Settings still said "On")
+  async function refreshPush() {
+    try {
+      if (!pushSupported || Notification.permission !== "granted") return;
+      const day = new Date().toDateString();
+      if (prefs.get("pushRefreshed", "") === day) return;
+      const sub = await currentSub();
+      if (!sub) return;
+      await api("/api/push/subscribe", { method: "POST", body: sub.toJSON() });
+      prefs.set("pushRefreshed", day);
+    } catch { /* tried again tomorrow */ }
+  }
   async function renderNotify() {
     const status = $("#notify-status"), on = $("#notify-on"), test = $("#notify-test"), off = $("#notify-off");
     if (!pushSupported) {
@@ -2851,6 +2965,26 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+    // v0.27: a new version is saved in the background while this one runs. It's switched to at a quiet moment:
+    // straight away if the app has only just opened, else when it's next brought back to the front with nothing
+    // half-done (no dialog open, no typing, no tick waiting to be undone); a banner offers it meanwhile.
+    const hadWorker = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    const quiet = () => !document.querySelector("dialog[open]") && !pendingDone.size && !flushing
+      && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName));
+    const reloadNow = () => { if (!reloading) { reloading = true; location.reload(); } };
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadWorker || reloading) return;  // the very first install: this page is already the newest
+      if (performance.now() < 10000 && quiet()) return reloadNow();
+      if (!$("#update-banner")) {
+        document.body.append(el("div", { id: "update-banner", class: "update-banner", role: "status" },
+          el("span", { text: "Life OS has been updated." }),
+          el("button", { type: "button", class: "btn btn-small btn-tonal", text: "Reload", onclick: reloadNow })));
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && quiet()) reloadNow();
+      });
+    });
   }
 
   // ---------- start ----------
@@ -2909,17 +3043,29 @@
   async function boot() {
     takeShared();
     try { await takeJoin(); } catch { /* the normal sign-in below takes over */ }
+    // v0.27: on a phone that's signed in, the app opens straight away from its last copy of who's signed in, and
+    // Today's data is asked for at the same time as that check (they used to go one after the other)
+    const known = offlineCopy.load("/api/me");
+    let started = false;
+    // the other screens' files (more.js, next.js...) run after this one: wait for them, so their parts fill in
+    await Promise.race([allScriptsRun, new Promise((r) => setTimeout(r, 2000))]);
+    if (known && known.data && known.data.person) {
+      if (!location.hash || location.hash.startsWith("#today")) fetchEarly("/api/today");
+      state.me = known.data; state.people = known.data.people;
+      try { Shell.setMe(known.data); setBadge(known.data.ai); route(); started = true; } catch { started = false; }
+    }
     try {
       const me = await api("/api/me");
       state.me = me; state.people = me.people;
       Shell.setMe(me);
       setBadge(me.ai);
-      route();
+      if (!started) route();
       openShared();
       const seen = prefs.get("lastVersion", "");
       if (me.version && seen && seen !== me.version) toast(`Life OS updated to ${me.version}`);
       if (me.version) prefs.set("lastVersion", me.version);
       flushOutbox();
+      refreshPush();
     } catch (e) {
       if (e instanceof AuthError) { showLogin(); if (joinProblem) $("#login-error").textContent = joinProblem; }
       else {

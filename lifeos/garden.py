@@ -97,6 +97,9 @@ def weathers(svc) -> list[dict]:
         return []
 
 
+_OPEN_METEO: dict = {}  # v0.27: (lat, lon) -> (when, days): kept half an hour (it was fetched on every Home visit)
+
+
 def forecast(svc, http=None) -> list[dict]:
     """[{date, high, low, rain}] for today and the next few days, or [] if there's no way to know."""
     c = cfg(svc)
@@ -110,15 +113,22 @@ def forecast(svc, http=None) -> list[dict]:
         except Exception as e:
             log.warning("HA forecast: %s", e)
     if c["lat"] is not None:
+        import time
+        hit = _OPEN_METEO.get((c["lat"], c["lon"]))
+        if http is None and hit and time.monotonic() - hit[0] < 1800:
+            return [dict(d) for d in hit[1]]
         try:
             import httpx
             r = (http or httpx).get("https://api.open-meteo.com/v1/forecast", timeout=15, params={
                 "latitude": c["lat"], "longitude": c["lon"], "timezone": "Europe/London", "forecast_days": 4,
                 "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum"})
             d = r.json().get("daily") or {}
-            return [{"date": t, "high": hi, "low": lo, "rain": rn or 0} for t, hi, lo, rn in
+            days = [{"date": t, "high": hi, "low": lo, "rain": rn or 0} for t, hi, lo, rn in
                     zip(d.get("time", []), d.get("temperature_2m_max", []), d.get("temperature_2m_min", []),
                         d.get("precipitation_sum", []), strict=False)]
+            if http is None and days:
+                _OPEN_METEO[(c["lat"], c["lon"])] = (time.monotonic(), [dict(x) for x in days])
+            return days
         except Exception as e:
             log.warning("Open-Meteo: %s", e)
     return []

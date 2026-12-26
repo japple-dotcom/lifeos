@@ -140,11 +140,21 @@
     }
   }
 
-  async function load() {
-    try { board = await api("/api/kids/board"); } catch { return; }
-    try { extras = await api("/api/kids/extras"); } catch { extras = null; }
-    try { routine = await api("/api/routines"); } catch { routine = null; }
+  // v0.27: the three are asked for at once (they went one after another), and the minute's refresh never redraws
+  // while a child is typing (it used to wipe the "Which book?" box)
+  let lastShown = "";
+  async function load(auto = false) {
+    const [b, e, r] = await Promise.allSettled([api("/api/kids/board"), api("/api/kids/extras"), api("/api/routines")]);
+    if (b.status !== "fulfilled") return;
+    board = b.value;
+    extras = e.status === "fulfilled" ? e.value : null;
+    routine = r.status === "fulfilled" ? r.value : null;
     $("#kids-login").hidden = true; $("#kids-app").hidden = false;
+    const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)
+      && $("#kid-panel").contains(document.activeElement);
+    const now = JSON.stringify([board, extras, routine]);
+    if (auto && (typing || now === lastShown)) return;
+    lastShown = now;
     render();
   }
   document.querySelectorAll(".kid-mode").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; routineWhen = ""; render(); }));
@@ -161,5 +171,5 @@
     load();
   });
   load();
-  setInterval(() => { if (!document.hidden && !$("#kids-app").hidden) load(); }, 60000);
+  setInterval(() => { if (!document.hidden && !$("#kids-app").hidden) load(true); }, 60000);
 })();

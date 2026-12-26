@@ -32,17 +32,21 @@
     if (!live) stopListening(false);
     schedule(live);
   }
+  // v0.27: a failed check waits longer each time (10 s, 20 s ... up to 2 minutes), and coming back to the app only
+  // checks when a programme was on (it used to keep checking every 10 seconds when nothing was on)
+  let wasLive = false, misses = 0;
   function schedule(live) {
     clearTimeout(timer);
+    wasLive = live;
     if (!live || document.hidden && !listening) return;
-    timer = setTimeout(poll, listening ? 3000 : 10000);
+    const wait = listening && !misses ? 3000 : Math.min(120000, 10000 * 2 ** misses);
+    timer = setTimeout(poll, wait);
   }
   async function poll() {
     const r = await quiet(api(`/api/radio/now${listening ? "?listen=1" : ""}`));
-    if (r) showNow(r.now);
-    else schedule(true);
+    if (r) { misses = 0; showNow(r.now); } else { misses = Math.min(misses + 1, 4); schedule(true); }
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && (wasLive || listening)) poll(); });
 
   async function startListening() {
     listening = true;

@@ -69,8 +69,13 @@ def browser():
         b.close()
 
 
-def _phone(browser):
-    ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="en-GB")
+# v0.27: tests that fake answers (page.context.route) run without the service worker: once it controls the page (it
+# installs within a second now), Chromium sends the page's requests through it, past Playwright's interception.
+def _phone(browser, service_workers="allow"):
+    # bypass_csp: Playwright's string waits (wait_for_function) evaluate text, which the app's policy forbids;
+    # test_the_app_runs_under_its_content_security_policy checks the app itself with the policy on
+    ctx = browser.new_context(bypass_csp=True, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
+                              locale="en-GB", service_workers=service_workers)
     page = ctx.new_page()
     page.on("dialog", lambda d: d.accept())
     return ctx, page
@@ -106,19 +111,19 @@ def _sign_in(page, url, name="Joe"):
 
 def test_a_day_in_the_app(base_url, browser):
     url, svc = base_url
-    ctx, page = _phone(browser)
+    ctx, page = _phone(browser, service_workers="block")
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
     # Sign in while Life OS can't be reached: say why there are no names, and try again once it's back
-    page.route("**/api/people", lambda route: route.abort())
+    page.context.route("**/api/people", lambda route: route.abort())
     page.goto(f"{url}/app/")
     page.get_by_role("alert").filter(has_text="Check this phone is online").wait_for()
     page.get_by_label("Household key").fill("demo")
     page.get_by_role("button", name="Sign in").click()
     page.get_by_role("alert").filter(has_text="Can't reach Life OS").wait_for()
     assert page.get_by_role("button", name="Joe").count() == 0
-    page.unroute("**/api/people")
+    page.context.unroute("**/api/people")
     page.get_by_role("button", name="Try again").click()
     page.get_by_role("button", name="Joe").wait_for()
     assert page.get_by_role("alert").inner_text() == ""
@@ -499,14 +504,14 @@ def test_sharing_a_gemini_meal_plan(base_url, browser):
 def test_ask_error_stays_in_the_conversation(base_url, browser):
     """A long assistant error (Gemini busy) is kept in the conversation with Try again, not a toast that fades."""
     url, svc = base_url
-    ctx, page = _phone(browser)
+    ctx, page = _phone(browser, service_workers="block")
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     _sign_in(page, url, "Joe")
     page.get_by_role("link", name="Ask").click()
     busy = ("Gemini had a problem on its side (503: This model is currently experiencing high demand). Life OS tried "
             "3 Gemini models.")
-    page.route("**/api/ask", lambda route: route.fulfill(status=503, content_type="application/json",
+    page.context.route("**/api/ask", lambda route: route.fulfill(status=503, content_type="application/json",
                                                            body=json.dumps({"detail": busy})))
     page.get_by_label("Your message").fill("What's on tomorrow?")
     page.get_by_role("button", name="Send").click()
@@ -514,7 +519,7 @@ def test_ask_error_stays_in_the_conversation(base_url, browser):
     alert.filter(has_text="Life OS tried 3 Gemini models").wait_for()
     page.wait_for_timeout(8000)  # longer than any toast
     assert alert.is_visible()
-    page.unroute("**/api/ask")
+    page.context.unroute("**/api/ask")
     page.get_by_role("button", name="Try again: What's on tomorrow?").click()
     page.locator("#chat .msg.ai:not(.error):not(.thinking)").last.wait_for()
     assert page.locator("#chat .msg.error").count() == 0
@@ -527,7 +532,7 @@ def test_offline_copy_when_life_os_cant_be_reached(base_url, browser):
     """The computer asleep or Tailscale off: the app still opens on the last Today, to-dos and lists it was sent;
     ticks and adds wait on the phone and go through once Life OS is back; signing out clears the copy."""
     url, svc = base_url
-    ctx, page = _phone(browser)
+    ctx, page = _phone(browser, service_workers="block")
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     _sign_in(page, url, "Sue")
@@ -536,8 +541,8 @@ def test_offline_copy_when_life_os_cant_be_reached(base_url, browser):
     first.wait_for()
     item = first.get_attribute("aria-label").removeprefix("Mark done: ")
     # Life OS can't be reached (nothing under /api, no /health), but the app's own files are on the phone
-    page.route("**/api/**", lambda route: route.abort())
-    page.route("**/health", lambda route: route.abort())
+    page.context.route("**/api/**", lambda route: route.abort())
+    page.context.route("**/health", lambda route: route.abort())
     page.goto(f"{url}/app/#today")
     page.reload()
     page.get_by_role("heading", level=1).filter(has_text="Sue").wait_for()  # Today, as last sent
@@ -556,8 +561,8 @@ def test_offline_copy_when_life_os_cant_be_reached(base_url, browser):
     page.get_by_text("Bin bags (saved on this phone, waiting to send)").wait_for()
     assert page.get_by_role("button", name=f"Mark done: {item}", exact=True).count() == 0
     # Back: both go through without anyone pressing anything
-    page.unroute("**/api/**")
-    page.unroute("**/health")
+    page.context.unroute("**/api/**")
+    page.context.unroute("**/health")
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     page.locator("#toast").filter(has_text="2 saved changes sent").wait_for()
     page.locator("#outbox-banner").wait_for(state="hidden")
@@ -573,7 +578,7 @@ def test_offline_copy_when_life_os_cant_be_reached(base_url, browser):
 
 def test_kitchen_display(base_url, browser):
     url, _ = base_url
-    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-GB")
+    ctx = browser.new_context(bypass_csp=True, viewport={"width": 1280, "height": 800}, locale="en-GB")
     page = ctx.new_page()
     page.goto(f"{url}/app/wall.html")
     page.get_by_label("Household key").fill("demo")
@@ -785,7 +790,7 @@ def test_v017_check_haggle_recipe_party_away_agenda_seasonal(base_url, browser):
 
 def test_v017_kids_tablet(base_url, browser):
     url, svc = base_url
-    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-GB")
+    ctx = browser.new_context(bypass_csp=True, viewport={"width": 1280, "height": 800}, locale="en-GB")
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -828,7 +833,7 @@ def test_first_run_setup_page(tmp_path, browser, monkeypatch):
             break
         except OSError:
             time.sleep(0.05)
-    ctx = browser.new_context(viewport={"width": 1100, "height": 900}, locale="en-GB")
+    ctx = browser.new_context(bypass_csp=True, viewport={"width": 1100, "height": 900}, locale="en-GB")
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -910,7 +915,7 @@ def test_v018_parcels_bins_rota_study_date_sitter_cars_livetest(base_url, browse
 
 def test_v018_kids_tablet_reading_homework_stars(base_url, browser):
     url, svc = base_url
-    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-GB")
+    ctx = browser.new_context(bypass_csp=True, viewport={"width": 1280, "height": 800}, locale="en-GB")
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -1093,7 +1098,7 @@ def test_v020_brain_dump_letter_freezer_boxes_guests_broken_routines(base_url, b
     assert not errors, errors
     ctx.close()
     # the kids' tablet: tick the routine
-    kctx = browser.new_context(viewport={"width": 1024, "height": 768}, locale="en-GB")
+    kctx = browser.new_context(bypass_csp=True, viewport={"width": 1024, "height": 768}, locale="en-GB")
     kp = kctx.new_page()
     kp.on("pageerror", lambda e: errors.append(str(e)))
     kp.goto(f"{url}/app/kids.html")
@@ -1237,4 +1242,64 @@ def test_v026_android_layout_tabs_pages_back_and_ask(base_url, browser):
     page.locator("#chat .msg.me").filter(has_text="anything in the calendar for tomorrow?").wait_for()
     page.locator("#chat .msg.ai:not(.thinking)").last.wait_for()
     assert not errors, errors
+    ctx.close()
+
+
+def test_the_app_runs_under_its_content_security_policy(base_url, browser):
+    """v0.27: the app's pages send a content security policy; nothing the app itself does may be blocked by it."""
+    url, svc = base_url
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="en-GB")
+    page = ctx.new_page()
+    page.on("dialog", lambda d: d.accept())
+    page.add_init_script("window.__csp = []; document.addEventListener('securitypolicyviolation', "
+                         "(e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));")
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    r = page.goto(f"{url}/app/")
+    assert "script-src 'self'" in (r.headers.get("content-security-policy") or "")
+    page.get_by_role("button", name="Joe").click()
+    page.get_by_label("Household key").fill("demo")
+    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("heading", level=1).filter(has_text="Joe").wait_for()
+    for tab in ("To-do", "Lists", "Home", "Today"):
+        page.get_by_role("link", name=tab, exact=True).first.click()
+        page.wait_for_timeout(600)
+    page.goto(f"{url}/app/#settings")
+    page.wait_for_timeout(800)
+    for extra in ("wall.html", "kids.html", "week.html"):
+        page.goto(f"{url}/app/{extra}")
+        page.wait_for_timeout(600)
+    assert page.evaluate("window.__csp") == [] and errors == []
+    ctx.close()
+
+
+def test_the_app_opens_from_the_phone_and_updates_whole(base_url, browser):
+    """v0.27: the service worker serves the app from the phone at once; its cache is named after the version and the
+    files, and copies marked as coming from the front door while the server is off are never saved."""
+    url, svc = base_url
+    ctx, page = _phone(browser)
+    _sign_in(page, url, "Joe")
+    page.evaluate("navigator.serviceWorker.ready")
+    page.wait_for_function("navigator.serviceWorker.controller !== null || true")
+    sw = page.request.get(f"{url}/app/sw.js").text()
+    import re
+    from lifeos import __version__
+    assert re.search(rf'const CACHE = "lifeos-shell-{re.escape(__version__)}-[0-9a-f]{{10}}";', sw)
+    page.reload()
+    page.get_by_role("heading", level=1).filter(has_text="Joe").wait_for()
+    names = page.evaluate("caches.keys()")
+    assert any(n.startswith(f"lifeos-shell-{__version__}-") for n in names)
+    cached = page.evaluate("caches.open((await caches.keys())[0]).then((c) => c.keys()).then((ks) => ks.map((r) => new URL(r.url).pathname))"
+                           .replace("(await caches.keys())[0]", f"'{[n for n in names if n.startswith('lifeos-shell')][0]}'"))
+    assert "/app/app.js" in cached and "/app/index.html" in cached
+    assert not any("?" in c for c in cached)
+    # While the server is "off", the front door's copies (x-lifeos-offline) are shown but never saved
+    ctx.route("**/app/wall.html", lambda route: route.fulfill(status=200, body="<p>off</p>", content_type="text/html",
+                                                              headers={"x-lifeos-offline": "1"}))  # also the worker's
+    page.goto(f"{url}/app/wall.html")
+    page.get_by_text("off").wait_for()
+    ctx.unroute("**/app/wall.html")
+    cached = page.evaluate(f"caches.open('{[n for n in names if n.startswith('lifeos-shell')][0]}').then((c) => c.keys())"
+                           ".then((ks) => ks.map((r) => new URL(r.url).pathname))")
+    assert "/app/wall.html" not in cached
     ctx.close()
