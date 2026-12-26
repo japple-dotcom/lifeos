@@ -224,6 +224,21 @@ CREATE INDEX IF NOT EXISTS trade_requests_task ON trade_requests(task_id, status
 """
 
 
+def _web_address(text: str) -> str:
+    """An http(s) address, or "" (a bare "sparks.co.uk" gets https:// in front)."""
+    import re
+    from urllib.parse import urlparse
+    text = text.strip()
+    if "://" not in text:
+        text = "https://" + text if re.fullmatch(r"[\w.-]+\.[A-Za-z]{2,}(/\S*)?", text) else ""
+    try:
+        u = urlparse(text)
+    except ValueError:
+        return ""
+    ok = u.scheme in ("http", "https") and u.hostname and re.fullmatch(r"[\w.-]+", u.hostname)
+    return u.geturl() if ok else ""
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -729,6 +744,8 @@ class Store:
 
     def save_contact(self, cid: int | None = None, **f) -> int:
         f = {k: (v.strip()[:300] if isinstance(v, str) else v) for k, v in f.items() if k in self.CONTACT_FIELDS}
+        if "website" in f and f["website"]:  # v0.27: only a web address (never javascript: or similar) is kept
+            f["website"] = _web_address(f["website"])
         if f.get("trade"):
             f["trade"] = f["trade"].lower()
         if f.get("favourite"):  # one favourite per trade

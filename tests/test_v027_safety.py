@@ -124,3 +124,30 @@ def test_a_move_code_tells_everyone(svc, tmp_path, monkeypatch):
     r = c.post("/api/move/start")
     assert r.status_code == 200
     assert any("move" in p["title"].lower() for p in svc.notifier.pushes)
+
+
+def test_a_contacts_website_is_only_ever_a_web_address(svc):
+    cid = svc.store.save_contact(name="Sparks", trade="electrician", website="javascript:alert(document.cookie)")
+    assert svc.store.get_contact(cid)["website"] == ""
+    cid = svc.store.save_contact(name="Drips", trade="plumber", website="drips.co.uk")
+    assert svc.store.get_contact(cid)["website"] == "https://drips.co.uk"
+
+
+def test_feeds_with_a_doctype_are_refused_whatever_their_encoding():
+    from lifeos import radio
+    bomb = '<?xml version="1.0" encoding="utf-16"?><!DOCTYPE r [<!ENTITY a "aaaa">]><rss><channel><item>' \
+           '<title>&a;</title></item></channel></rss>'
+    with pytest.raises(radio.RadioError):
+        radio.parse_feed(bomb.encode("utf-16"))
+    ok = b'<rss><channel><item><title>Headline</title><link>https://news.example/1</link></item></channel></rss>'
+    assert radio.parse_feed(ok)[0]["title"] == "Headline"
+
+
+def test_spoken_text_is_never_read_as_an_option(monkeypatch):
+    from lifeos import tts
+    seen = []
+    monkeypatch.setattr(tts.shutil, "which", lambda exe: exe == "espeak-ng")
+    monkeypatch.setattr(tts, "_run", lambda cmd: seen.append(cmd) or type("R", (), {"returncode": 1})())
+    monkeypatch.setattr(tts.sys, "platform", "linux")
+    tts._linux("-f/etc/passwd")
+    assert seen and seen[0][-2:] == ["--", "-f/etc/passwd"]

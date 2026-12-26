@@ -629,9 +629,18 @@ def parse_feed(data: bytes) -> list[dict]:
     head = data[:4096].lower()
     if b"<!doctype" in head or b"<!entity" in data.lower():
         raise RadioError("That feed isn't plain RSS.")
+    # v0.27: also refused by the XML reader itself, whatever the text encoding (a UTF-16 feed got past the check above)
+    import xml.parsers.expat
+    check = xml.parsers.expat.ParserCreate()
+
+    def no_doctype(*args):
+        raise RadioError("That feed isn't plain RSS.")
+    check.StartDoctypeDeclHandler = no_doctype
+    check.EntityDeclHandler = no_doctype
     try:
+        check.Parse(data, True)
         root = ET.fromstring(data)
-    except ET.ParseError as e:
+    except (ET.ParseError, xml.parsers.expat.ExpatError) as e:
         raise RadioError("That feed couldn't be read.") from e
     out = []
     for item in root.iter():

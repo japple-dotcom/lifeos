@@ -82,8 +82,9 @@ def _linux(text: str) -> bytes | None:
         return None
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "clip.wav")
-        for exe, args in (("espeak-ng", ["-v", "en-gb", "-w", out, text]), ("pico2wave", ["-l", "en-GB", "-w", out, text]),
-                          ("espeak", ["-v", "en-gb", "-w", out, text])):
+        # v0.27: "--" so text starting with "-" (a headline, say) is spoken, never read as an option
+        for exe, args in (("espeak-ng", ["-v", "en-gb", "-w", out, "--", text]), ("pico2wave", ["-l", "en-GB", "-w", out, "--", text]),
+                          ("espeak", ["-v", "en-gb", "-w", out, "--", text])):
             if shutil.which(exe):
                 r = _run([exe, *args])
                 if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 1000:
