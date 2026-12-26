@@ -274,7 +274,9 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
             sched.shutdown(wait=False)
 
     from . import __version__
-    app = FastAPI(title="Life OS", version=__version__, lifespan=lifespan)
+    # v0.27: no public API description pages (they listed every route to anyone on the internet)
+    app = FastAPI(title="Life OS", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None,
+                  openapi_url=None)
 
     @app.middleware("http")
     async def always_fresh_app(request: Request, call_next):
@@ -337,8 +339,22 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
             return DISPLAY
         raise HTTPException(status_code=401, detail="Please sign in")
 
-    def require_key(x_lifeos_key: str | None = Header(default=None), key: str | None = Query(default=None)):
-        if not s.api_key or (x_lifeos_key or key) != s.api_key:
+    def _key_matches(request: Request, given: str | None) -> bool:
+        """v0.27: the household key sent by a script (Home Assistant) or a device: compared in constant time, and
+        wrong keys count towards the same limit as wrong sign-ins (they used to be unlimited)."""
+        if not given or not s.api_key:
+            return False
+        who = request.client.host if request.client else "?"
+        if limiter.blocked(who):
+            raise HTTPException(429, "Too many wrong keys. Wait 15 minutes, then try again.")
+        if hmac.compare_digest(given.strip().encode(), s.api_key.encode()):
+            return True
+        limiter.fail(who)
+        return False
+
+    def require_key(request: Request, x_lifeos_key: str | None = Header(default=None),
+                    key: str | None = Query(default=None)):  # ?key= for NFC stickers that open an address
+        if not _key_matches(request, x_lifeos_key or key):
             raise HTTPException(status_code=401, detail="bad key")
 
     def current_kids(lifeos_session: str | None = Cookie(default=None)) -> str:
@@ -348,14 +364,23 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
             return who
         raise HTTPException(status_code=401, detail="Please sign in")
 
-    def current_person(lifeos_session: str | None = Cookie(default=None),
+    def current_person(request: Request, lifeos_session: str | None = Cookie(default=None),
                        x_lifeos_key: str | None = Header(default=None)) -> str:
         person = sessions.read(s.signing_secret, lifeos_session)
         if person and person in people():
             return person
-        if s.api_key and x_lifeos_key == s.api_key:
+        if x_lifeos_key and _key_matches(request, x_lifeos_key):
             return people()[0]
         raise HTTPException(status_code=401, detail="Please sign in")
+
+    def signed_in_adult(lifeos_session: str | None = Cookie(default=None)) -> str:
+        """v0.27: for what could take over Life OS (installing an update file, restoring a backup, changing keys,
+        starting a move): a grown-up signed in on a phone, never the household key alone, which Home Assistant
+        keeps and the kitchen display and kids' tablet were signed in with."""
+        person = sessions.read(s.signing_secret, lifeos_session)
+        if person and person in people():
+            return person
+        raise HTTPException(status_code=401, detail="Sign in on your phone to do this.")
 
     # ---------- app pages ----------
     @app.get("/", include_in_schema=False)
@@ -1558,7 +1583,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         return offsite.run(svc, notify_on_problem=False)
 
     @app.post("/api/system/backup/restore")
-    async def api_backup_restore(request: Request, person: str = Depends(current_person),
+    async def api_backup_restore(request: Request, person: str = Depends(signed_in_adult),
                                  x_backup_passphrase: str | None = Header(default=None)):
         if s.demo:
             raise HTTPException(400, "The sample household can't restore a backup.")
@@ -1731,16 +1756,23 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
 
     # ---------- this computer: updates, start with the computer, keys ----------
     from . import system
-    system.add_routes(app, svc, current_person)
+    system.add_routes(app, svc, current_person, signed_in_adult)
 
     # ---------- key-based routes for scripts, Home Assistant and NFC ----------
     @app.get("/health")
-    def health():
-        return {"ok": not problems, "version": __version__, "problems": problems, "ai": agent.active_provider_name(),
+    def health(request: Request, lifeos_session: str | None = Cookie(default=None),
+               x_lifeos_key: str | None = Header(default=None)):
+        brief = {"ok": not problems, "version": __version__}
+        # v0.27: the details (whose Google is connected, setup problems, approvals waiting) only for the household
+        who = sessions.read(s.signing_secret, lifeos_session)
+        if not ((who and who in people()) or is_local_request(request)
+                or (x_lifeos_key and s.api_key and hmac.compare_digest(x_lifeos_key.encode(), s.api_key.encode()))):
+            return brief
+        return {**brief, "problems": problems, "ai": agent.active_provider_name(),
                 "home_assistant": svc.ha is not None,
                 "google": [a["person"] for a in svc.google.status() if a["connected"]]
                 if svc.google is not None and hasattr(svc.google, "status") else bool(svc.google),
-                "notifications": svc.notifier is not None, "pending": len(svc.store.list_pending())}
+                "notifications": svc.notifier is not None, "pending": svc.store.count_pending()}
 
     @app.get("/provider", dependencies=[Depends(require_key)])
     def get_provider():
@@ -1884,7 +1916,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
 
     # ---------- v0.24: moving Life OS to another computer ----------
     from . import routes24
-    routes24.add_routes(app, svc, agent, SimpleNamespace(current_person=current_person))
+    routes24.add_routes(app, svc, agent, SimpleNamespace(current_person=current_person, signed_in_adult=signed_in_adult))
     return app
 
 

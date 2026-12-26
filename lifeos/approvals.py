@@ -31,7 +31,13 @@ def describe(svc: Services, tool: str, args: dict) -> tuple[str, int]:
         target = args.get("entity_id") or (args.get("data") or {}).get("entity_id") or ""
         words = {"lock.unlock": "Unlock", "lock.open": "Open", "alarm_control_panel.alarm_disarm": "Disarm the alarm",
                  "cover.open_cover": "Open", "valve.open_valve": "Open valve"}.get(service, f"Run {service}")
-        return f"{words} {target}".strip(), SECURITY_TTL_MIN
+        if isinstance(target, list):
+            target = ", ".join(str(t) for t in target)
+        # v0.27: everything else the call carries is shown too (a script's settings, a media address), so the tap
+        # approves exactly what will happen
+        extra = {k: v for k, v in (args.get("data") or {}).items() if k != "entity_id"}
+        more = f"\nWith: {json.dumps(extra, sort_keys=True)[:400]}" if extra else ""
+        return f"{words} {target}".strip() + more, SECURITY_TTL_MIN
     if tool == "send_draft":
         summary = args.get("summary") or "Send an email"
         try:

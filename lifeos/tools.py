@@ -7,6 +7,7 @@ Every tool returns plain JSON-able data. A tool is in one of three modes for a g
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Callable
@@ -49,14 +50,62 @@ PERSON = {"type": "string", "description": "Whose Google account, by household p
 
 
 # ---------- policies ----------
+# v0.27: a floor that settings.yaml can't loosen.
+# - A scene can set any device to any state (a scene saying "unlocked" unlocks, one saying "disarmed" disarms), so
+#   scenes are never made or applied on the fly, and only scenes named in policy.allowed_scenes turn on without a tap.
+# - A media player told to play an address fetches it: text the assistant has read could use that to send something
+#   out of the house, so playing an address waits for a tap.
+# - A call reaches only the entities it names, all in its own domain: an area, device, floor or label (or "all")
+#   would reach things the approval card doesn't show.
+NEVER_SERVICES = {"scene.apply", "scene.create", "scene.delete", "scene.reload"}
+TAP_SERVICES = {"media_player.play_media", "media_player.join", "media_player.select_source"}
+BROAD_TARGETS = ("area_id", "device_id", "floor_id", "label_id")
+_SERVICE = re.compile(r"[a-z_]+\.[a-z0-9_]+")
+
+
+def home_call_problem(service: str, entity_id=None, data=None) -> str:
+    """Why this Home Assistant call is never made, or "" when it may be (subject to the settings' policy)."""
+    service = str(service or "").strip().lower()
+    if not _SERVICE.fullmatch(service):
+        return "That isn't a Home Assistant service name."
+    if service in NEVER_SERVICES:
+        return "Scenes can't be made or applied on the fly; turn on a saved scene instead."
+    if data is not None and not isinstance(data, dict):
+        return "The details of a Home Assistant call must be a set of named values."
+    data = data or {}
+    places = [data] + ([data["target"]] if isinstance(data.get("target"), dict) else [])
+    if any(k in where for where in places for k in BROAD_TARGETS):
+        return "Name the devices one by one (not an area, floor, label or whole device)."
+    ids: list = []
+    for value in [entity_id] + [where.get("entity_id") for where in places]:
+        if isinstance(value, str):
+            ids += [v.strip() for v in value.split(",") if v.strip()]
+        elif isinstance(value, list):
+            ids += [str(v).strip() for v in value]
+        elif value is not None:
+            return "Name the devices one by one."
+    domain = service.split(".")[0]
+    if any(i.lower() == "all" or not i.lower().startswith(domain + ".") for i in ids):
+        return f"A {domain} call can only reach {domain} devices, named one by one."
+    return ""
+
+
 def home_service_policy(args: dict, svc: Services) -> str:
     service = str(args.get("service", "")).strip().lower()
-    if service.count(".") != 1:
+    if home_call_problem(service, args.get("entity_id"), args.get("data")):
         return DENY
     domain = service.split(".")[0]
     pol = svc.settings.policy
     if service in pol.get("approval_services", []) or domain in pol.get("approval_domains", []):
         return APPROVE
+    if service in TAP_SERVICES:
+        return APPROVE
+    if service == "scene.turn_on":
+        data = args.get("data") or {}
+        named = [args.get("entity_id"), data.get("entity_id")]
+        scenes = [str(x) for v in named for x in (v if isinstance(v, list) else [v]) if x]
+        allowed = set(pol.get("allowed_scenes") or [])
+        return ALLOW if scenes and all(x in allowed for x in scenes) else APPROVE
     if domain in pol.get("allowed_domains", []):
         return ALLOW
     return DENY
@@ -82,6 +131,9 @@ def h_home_state(svc: Services, domain: str | None = None):
 
 
 def h_home_service(svc: Services, service: str, entity_id: str | None = None, data: dict | None = None):
+    problem = home_call_problem(service, entity_id, data)  # v0.27: checked again here, whatever led to the call
+    if problem:
+        raise ValueError(problem)
     payload = dict(data or {})
     if entity_id:
         payload["entity_id"] = entity_id
@@ -232,8 +284,12 @@ def h_list_projects(svc: Services):
 
 def h_home_details(svc: Services, search: str = ""):
     from . import manual
-    rows = svc.store.home_details() + [{"area": f"Home manual: {m['section']}", "item": m["title"], "details": m["details"]}
-                                       for m in manual.entries(svc)]
+    # v0.27: private home-manual entries (key safe, alarm code, Wi-Fi password) and details that look like one never
+    # go to the assistant
+    details = [r for r in svc.store.home_details()
+               if not manual.PRIVATE_WORDS.search(f"{r['area']} {r['item']} {r['details']}")]
+    rows = details + [{"area": f"Home manual: {m['section']}", "item": m["title"], "details": m["details"]}
+                      for m in manual.entries(svc, include_private=False)]
     if search:
         words = [w for w in search.lower().split() if len(w) > 2]
         rows = [r for r in rows if any(w in f"{r['area']} {r['item']} {r['details']}".lower() for w in words)] or rows

@@ -78,7 +78,9 @@ def test_nfc_tag_runs_actions(svc):
 def test_http_endpoints(svc):
     claude = ScriptedClaude([([text("Nothing urgent today.")], "end_turn")])
     client = TestClient(create_app(svc, Agent(svc, client=claude), run_scheduler=False))
-    health = client.get("/health").json()
+    remote = {"x-lifeos-via": "cloudflare"}  # through the front door, not signed in
+    assert set(client.get("/health", headers=remote).json()) == {"ok", "version"}  # v0.27: details for the household
+    health = client.get("/health", headers={"X-LifeOS-Key": "test-key"}).json()
     assert health["ok"] is False and any("https" in p for p in health["problems"])  # test URL is http
     assert client.post("/ask", json={"text": "anything today?"}).status_code == 401
     r = client.post("/ask", json={"text": "anything today?"}, headers={"X-LifeOS-Key": "test-key"})
@@ -142,7 +144,7 @@ def test_switch_provider_is_persisted(svc):
     agent.switch_provider("gemini", provider=GeminiProvider(client=ScriptedGemini([[types.Part(text="hi")]])))
     assert agent.active_provider_name() == "gemini"
     assert agent.run("hello") == "hi"
-    assert "_provider" not in __import__("lifeos.agent", fromlist=["x"]).build_system(svc).split("Saved household facts:")[1].split("\n")[0]
+    assert "_provider" not in __import__("lifeos.agent", fromlist=["x"]).build_system(svc).split("Saved household facts")[1].split("\n")[0]
 
 
 # ---------- people, accounts and the phone app ----------

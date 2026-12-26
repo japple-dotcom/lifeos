@@ -13,7 +13,9 @@ import secrets
 log = logging.getLogger("lifeos.manual")
 LIST = "Home manual"
 SECTIONS = ["Water", "Electrics", "Heating", "Gas", "Internet", "Bins", "Appliances", "Safety", "Outside", "Other"]
-PRIVATE_WORDS = re.compile(r"password|passcode|pin\b|alarm code|code is|key safe|lockbox", re.I)
+PRIVATE_WORDS = re.compile(  # v0.27: also the words a router label or an alarm panel uses
+    r"password|passcode|passphrase|pin\b|alarm code|alarm pin|disarm|code is|key safe|lockbox|wi-?fi key|"
+    r"wireless key|network key|security key|wpa|psk\b", re.I)
 STARTERS = [("Water", "Stopcock"), ("Electrics", "Fuse box"), ("Heating", "Boiler"), ("Gas", "Gas meter"),
             ("Internet", "Wi-Fi"), ("Bins", "Bin day")]
 

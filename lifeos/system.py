@@ -41,7 +41,8 @@ def _controller():
     return desktop.controller
 
 
-def add_routes(app: FastAPI, svc, current_person) -> None:
+def add_routes(app: FastAPI, svc, current_person, signed_in_adult=None) -> None:
+    signed_in_adult = signed_in_adult or current_person
     def restart_soon() -> dict:
         ctl = _controller()
         if not ctl:
@@ -85,7 +86,7 @@ def add_routes(app: FastAPI, svc, current_person) -> None:
         return {**r, **restart_soon()}
 
     @app.post("/api/system/update/file")
-    async def install_file(request: Request, person: str = Depends(current_person)):
+    async def install_file(request: Request, person: str = Depends(signed_in_adult)):
         if svc.settings.demo:
             raise HTTPException(400, "The sample household can't be updated. Download the new app instead.")
         data = await request.body()
@@ -111,7 +112,7 @@ def add_routes(app: FastAPI, svc, current_person) -> None:
             raise HTTPException(503, f"Couldn't change that: {e}") from e
 
     @app.post("/api/system/keys")
-    def keys(body: KeysBody, person: str = Depends(current_person)):
+    def keys(body: KeysBody, person: str = Depends(signed_in_adult)):
         try:
             changed = setup_core.update_env({"ANTHROPIC_API_KEY": body.anthropic_api_key, "GEMINI_API_KEY": body.gemini_api_key,
                                              "LIFEOS_PUBLIC_URL": body.public_url, "HA_URL": body.ha_url,

@@ -53,6 +53,9 @@ def household_key() -> str:
 
 def write_env(values: dict[str, str], path: Path | None = None) -> None:
     """Merges values into .env, keeping comments and anything not being changed."""
+    for k, v in values.items():  # v0.27: a value can't carry a line break, which would write extra settings
+        if any(ch in str(v) for ch in "\r\n\0"):
+            raise ValueError(f"{k} can't contain a line break.")
     path = path or paths.env_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     example = paths.CODE_ROOT / ".env.example"
@@ -144,6 +147,13 @@ def update_env(changes: dict[str, str]) -> list[str]:
             raise ValueError("A Gemini model name looks like gemini-3.8-flash.")
     if "MOT_TOKEN_URL" in values and not values["MOT_TOKEN_URL"].startswith("https://"):
         raise ValueError("The DVSA token address starts with https://.")
+    if "HA_URL" in values:  # v0.27: Life OS sends its Home Assistant token there, so it must look like an address
+        values["HA_URL"] = values["HA_URL"].rstrip("/")
+        if not re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+(/[\w\-./]*)?", values["HA_URL"]):
+            raise ValueError("The Home Assistant address looks like http://homeassistant.local:8123.")
+    for k, v in values.items():
+        if any(ch in v for ch in "\r\n\0"):
+            raise ValueError(f"{k} can't contain a line break.")
     if values:
         write_env(values)
     return sorted(values)

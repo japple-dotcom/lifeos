@@ -34,12 +34,22 @@ def add_routes(app: FastAPI, svc, agent, deps) -> None:
     def api_search(q: str = "", person: str = Depends(current_person)):
         return search.find(svc, q)
 
+    signed_in_adult = getattr(deps, "signed_in_adult", None) or current_person
+
     @app.post("/api/move/start")
-    def api_move_start(person: str = Depends(current_person)):
+    def api_move_start(person: str = Depends(signed_in_adult)):
         try:
-            return move.start(svc, person)
+            r = move.start(svc, person)
         except move.MoveError as e:
             raise HTTPException(400, str(e)) from e
+        try:  # v0.27: a move code unlocks a full copy of Life OS, so every grown-up hears that one was made
+            svc.notifier.push(f"{person.title()} made a code to move Life OS to another computer. If that wasn't "
+                              "you, open Settings and change the household key.", title="Life OS move code made",
+                              priority=5)
+        except Exception as e:  # noqa: BLE001 - telling people must never stop the move
+            import logging
+            logging.getLogger("lifeos.move").warning("couldn't tell everyone about the move code: %s", e)
+        return r
 
     @app.get("/api/move/status")
     def api_move_status(person: str = Depends(current_person)):

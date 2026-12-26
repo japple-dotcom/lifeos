@@ -382,6 +382,12 @@ class Store:
         d["args"] = json.loads(d["args"])
         return d
 
+    def count_pending(self) -> int:
+        """How many approvals are waiting (v0.27: without reading them all or writing anything)."""
+        row = self._exec("SELECT COUNT(*) AS n FROM pending_actions WHERE status='pending' AND (expires_at IS NULL "
+                         "OR expires_at >= ?)", (_now(),)).fetchone()
+        return int(row["n"]) if row else 0
+
     def list_pending(self) -> list[dict]:
         self.expire_pending()
         rows = self._exec("SELECT * FROM pending_actions WHERE status='pending' ORDER BY created_at").fetchall()
@@ -825,6 +831,10 @@ class Store:
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
             (key, value, _now()),
         )
+
+    def get_note(self, key: str) -> str:
+        row = self._exec("SELECT value FROM notes WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else ""
 
     def get_notes(self) -> dict[str, str]:
         return {r["key"]: r["value"] for r in self._exec("SELECT key, value FROM notes").fetchall()}
