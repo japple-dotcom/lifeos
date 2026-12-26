@@ -505,7 +505,7 @@
     $("#waiting-block").hidden = waiting.length === 0;
     $("#waiting-list").replaceChildren(...waiting.map((w) => el("li", { class: `row waiting${w.needs_you ? " needs-you" : ""}` },
       el("div", { class: "grow" }, el("strong", { text: w.title }), el("div", { class: w.needs_you ? "" : "meta", text: w.line })),
-      el("a", { class: "linkish", href: w.task_id ? `#tasks/${encodeURIComponent(w.task_id)}` : "#tasks", text: w.needs_you ? "Sort it" : "View", "aria-label": `${w.needs_you ? "Sort out" : "View"}: ${w.title}` }))));
+      el("a", { class: "linkish", href: w.task_id ? `#tasks/${encodeURIComponent(w.task_id)}` : "#tasks", text: w.needs_you ? "Sort it" : "View", "aria-label": `${w.needs_you ? "Sort it" : "View"}: ${w.title}` }))));
 
     // renewals in the next 60 days
     renderRate(data.rate_dinner);
@@ -1856,14 +1856,14 @@
     $("#shop-amazon").replaceChildren(...(amazon.length ? [
       el("p", {}, el("strong", { text: `Amazon, one tap: ` }), document.createTextNode(amazon.map((a) => a.title).join(", "))),
       el("a", { class: "btn btn-primary btn-block", href: shopPlan.amazon_basket, target: "_blank", rel: "noopener",
-        text: `Add ${amazon.length} to Amazon basket`, "aria-label": `Add ${amazon.length} items to your Amazon basket (opens Amazon)` }),
+        text: `Add ${amazon.length} to Amazon basket`, "aria-label": `Add ${amazon.length} to Amazon basket (opens Amazon)` }),
       el("button", { type: "button", class: "btn btn-secondary btn-block", text: "I've ordered these on Amazon", onclick: ordered(amazon.map((a) => a.id), "amazon") }),
     ] : []));
     const name = shopPlan.supermarket.name;
     $("#shop-other").replaceChildren(...(shopPlan.other.length ? [el("ul", { class: "plain-list shop-links" }, ...shopPlan.other.map((o) => el("li", { class: "row" },
       el("span", { class: "grow", text: o.title }),
-      el("a", { href: o.search_url, target: "_blank", rel: "noopener", text: `Find at ${name}`, "aria-label": `Find ${o.title} at ${name} (opens ${name})` }),
-      el("button", { type: "button", class: "linkish", text: "Usual product", "aria-haspopup": "dialog", "aria-label": `Set the usual Amazon product for ${o.title}`,
+      el("a", { href: o.search_url, target: "_blank", rel: "noopener", text: `Find at ${name}`, "aria-label": `Find at ${name}: ${o.title} (opens ${name})` }),
+      el("button", { type: "button", class: "linkish", text: "Usual product", "aria-haspopup": "dialog", "aria-label": `Usual product for ${o.title} (on Amazon)`,
         onclick: (ev) => openProduct(o.title, ev.currentTarget) }))))] : []));
     $("#shop-all-done").onclick = ordered([...amazon, ...shopPlan.other].map((x) => x.id), shopPlan.supermarket.id);
   }
