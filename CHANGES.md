@@ -24,6 +24,11 @@
   instead of saying no account is connected until a restart.
 - **Kitchen display** says when it last updated if Life OS can't be reached.
 
+## 0.26.6
+- **Today has a new "Next 7 days" list**: dated to-dos and your own Google Tasks due in the coming week, under what's due now.
+- **Fixed: an old list when you switch back to Life OS.** Today, To-do and Lists now reload every time you come back to
+  the app, straight from Google, so something you've just added with Gemini shows up.
+
 ## 0.26.5
 - Your own Google Tasks list (My Tasks) now shows in Life OS: in To-do and in Today's "due" list, with a
   "Google Tasks" label. Reminders with a date stay in Google Tasks so their times still work; tick them in either place.

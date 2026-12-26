@@ -75,7 +75,7 @@
   // ---------- offline copy: the last Today, to-dos, lists and dinners Life OS sent, kept on this phone so the app
   // still opens and shows them when the computer can't be reached. Cleared when someone signs out. ----------
   const OFFLINE = "lifeos.offline:";
-  const OFFLINE_PATHS = [/^\/api\/me$/, /^\/api\/today(\?|$)/, /^\/api\/todos$/, /^\/api\/tasks\?/, /^\/api\/meals$/];
+  const OFFLINE_PATHS = [/^\/api\/me$/, /^\/api\/today(\?|$)/, /^\/api\/todos(\?|$)/, /^\/api\/tasks\?/, /^\/api\/meals$/];
   const offlineKey = (path) => OFFLINE + path.replace(/[?&]fresh=1/, "");
   let offlineAt = 0;  // when the copy on screen was saved, while Life OS can't be reached
   // v0.27: an answer that is this phone's saved copy (Life OS slow or unreachable) carries when it was saved
@@ -382,6 +382,23 @@
   }
 
   window.addEventListener("hashchange", route);
+
+  // v0.26.6: switching back to the app reloads the list on screen, straight from Google, so something just added with
+  // Gemini or in Google Tasks is there. Left alone while a dialog or a small form in the list is in use; while offline,
+  // checkBack looks after it.
+  let cameBackAt = 0;
+  function reloadOnReturn() {
+    if (!state.me || offlineAt || Date.now() - cameBackAt < 3000) return;
+    const at = document.activeElement;
+    if (document.querySelector("dialog[open], .reminder-form")
+      || (at && at.matches("input, textarea, select") && at.closest(".todo-panel, .list"))) return;
+    cameBackAt = Date.now();
+    if (!$("#view-today").hidden) loadToday(true);
+    else if (!$("#view-tasks").hidden && state.sec === "todo") loadTodos(true);
+    else if (!$("#view-lists").hidden && state.sec === "lists") loadLists(true);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reloadOnReturn(); });
+  window.addEventListener("pageshow", (ev) => { if (ev.persisted) reloadOnReturn(); });
   // In-page jump links (Lists screen) scroll without changing the screen.
   document.addEventListener("click", (ev) => {
     const a = ev.target.closest("a[data-jump]");
@@ -597,6 +614,13 @@
     $("#due-block").hidden = !dueTasks.length && nu.length > 0;
     $("#due-list").replaceChildren(...(dueTasks.length ? dueTasks.map((t) => todoItem(t, loadToday))
       : [el("li", { class: "empty", text: "Nothing due. Enjoy it." })]));
+
+    // v0.26.6: dated jobs due in the next 7 days (an older saved copy has none)
+    const soon = (data.soon || []).filter((t) => !ticked(t.id));
+    $("#soon-block").hidden = !soon.length;
+    $("#soon-list").replaceChildren(...soon.map((t) => todoItem(t, loadToday)));
+    $("#soon-more").hidden = !data.soon_more;
+    $("#soon-more a").textContent = `${data.soon_more || 0} more in To-do`;
 
     // chores
     $("#chores-list").replaceChildren(...(data.chores.length ? data.chores.map((c) => el("li", {},
@@ -1191,7 +1215,7 @@
   }
   let lastTodoData = null;
   let todoRetryTimer = 0;
-  async function loadTodos() {
+  async function loadTodos(fresh = false) {
     // v0.27: the first time this session, this phone's last copy shows at once (marked as updating) while the new
     // one comes
     const groups = $("#todo-groups");
@@ -1208,7 +1232,7 @@
       }
     }
     let data;
-    try { data = await api("/api/todos"); }
+    try { data = await api(`/api/todos${fresh === true ? "?fresh=1" : ""}`); }
     catch (e) {
       groups.removeAttribute("aria-busy");
       if (e instanceof AuthError) return showLogin();
@@ -1624,12 +1648,12 @@
 
   // ---------- Lists ----------
   let listTicket = 0;
-  async function loadLists() {
+  async function loadLists(fresh = false) {
     const select = $("#list-select");
     const ul = $("#task-list");
     const mine = ++listTicket;  // v0.27: only the newest request draws (a slow older one used to undo a list change)
     let data;
-    try { data = await api(`/api/tasks?list_name=${encodeURIComponent(state.currentList)}&owner=${state.listOwner}`); }
+    try { data = await api(`/api/tasks?list_name=${encodeURIComponent(state.currentList)}&owner=${state.listOwner}${fresh === true ? "&fresh=1" : ""}`); }
     catch (e) {
       if (mine !== listTicket) return;
       if (e instanceof AuthError) return showLogin();
