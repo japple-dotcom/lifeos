@@ -23,8 +23,10 @@ jobs:
             echo "::error::The RELEASE_TOKEN secret is empty or missing."
             exit 1
           fi
-          if ! gh api -i "repos/$REPO" > headers.txt 2>&1; then
-            echo "::error::GitHub refused RELEASE_TOKEN (expired, deleted, or no access to this repository)."
+          if ! gh api -i "repos/$REPO" > headers.txt 2> error.txt; then
+            status=$(head -1 headers.txt | tr -d '\r')
+            echo "GitHub said: ${status:-no answer}. $(head -c 300 error.txt)"
+            echo "::error::GitHub refused RELEASE_TOKEN (${status:-no answer}): expired, replaced, pasted wrongly, or no access to this repository."
             exit 1
           fi
           expires=$(tr -d '\r' < headers.txt | awk -F': ' 'tolower($1)=="github-authentication-token-expiration"{print $2}')
