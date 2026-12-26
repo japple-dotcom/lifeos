@@ -61,8 +61,14 @@ lifeos/                 the service
                         next is tried; all spent -> GeminiQuotaSpent; _pace keeps under FREE_RPM (GEMINI_FREE_TIER=0
                         off). scheduler.tell_loop_failed: plain English, quota said once a day
   tools.py              Tool registry (JSON schema + handler + policy ALLOW/APPROVE/DENY); Services dataclass
+                        v0.27 Home Assistant floor (home_call_problem, checked at policy time and again in the handler):
+                        a valid service name, entity ids only from the service's own domain, never "all", no area/
+                        device/floor/label targets; NEVER_SERVICES (scene create/apply/delete/reload); media play/join/
+                        source = APPROVE; scene.turn_on is ALLOW only for policy.allowed_scenes
   approvals.py          Approval queue: describe, signed approve/reject links, expiry, run-once
   todos.py              Smart to-dos: AI triage (save_triage tool) with rule fallback, buckets, recurrence, projects, Inbox sweep
+                        v0.27: warm_lists() reads every list Today/To-do need in one batch first; after_done adds the
+                        next repeat BEFORE marking the old one done; a solution "working" for 10+ min shows as failed
   solver.py             Self-solving to-dos: save_solution tool, Amazon basket links, questions saved to home details
   trades.py             Tradespeople/appointments: detect_trade, arrange_plan, send_request, check_requests (reply/chase/
                         visited), reminders, book (+ confirmation), open_loops (Today "Waiting on"), block_time
@@ -234,10 +240,24 @@ lifeos/                 the service
                         Pocket money: allowance (state), goals (records "goal"); money moves are chore_log rows
                         (household.is_money_move keeps them off the chores list)
   store.py              SQLite schema + all persistence (single Store class, thread-locked; _exec reads rows inside
-                        the lock and returns a _Result, because requests share one connection)
-  accounts.py           GoogleAccounts: one client per adult, per-account lock + 60 s read cache
+                        the lock and returns a _Result, because requests share one connection). v0.27: WAL +
+                        synchronous NORMAL + busy_timeout 5 s (not for :memory:), HOT_STATE ("moved") kept in memory,
+                        indexes on event_log and trade_requests, open_requests()/count_pending()/get_note() so pages
+                        read once, held_notifications()/drop_held() for quiet hours
+  accounts.py           GoogleAccounts: one client per adult, per-account lock + 60 s read cache. v0.27: one lock per
+                        Google service (tasks/calendar/gmail/sheets: a slow Gmail read never holds up Tasks), writes
+                        drop only the cache entries they change (_forget_for), list_tasks_many is cache-aware, a
+                        failed account load is retried at most every 5 min
   integrations/         google.py, homeassistant.py, notify.py (ntfy), webpush.py (+ FanOut)
+                        v0.27 google.py: list_tasks_many = one batch request for many lists (a whole-batch failure
+                        tried once more, a failed part on its own); httplib2 timeout 20 s; _again = one retry for
+                        reads and patches only, NEVER inserts, sends or deletes; reads never create a list
+                        (_list_id(create=True) only for add_task; patch/complete on a missing list raise); events()
+                        pages (maxResults 250) in Europe/London. webpush: every subscription is tried; FanOut.push
+                        returns how many phones were reached (household.delivered())
   scheduler.py          Routines from settings.yaml + inbox sweep, renewals, quiet-hours flush, housekeeping/backups
+                        (v0.27: misfire grace 5 min + coalesce + one instance per job; AI jobs (loops, inbox sweep,
+                        mail, bridge, deliveries, mail to-dos) on their own 3-thread "ai" executor, the rest on 20)
                         (v0.26.2 run_loop: a quiet or short reply after notify_me saves what was pushed (Agent.pushed(),
                         thread-local) as the brief; events loop_saved/loop_quiet; doctor.check_routines = "Briefs")
   config.py             Settings from .env + config/settings.yaml; setup_problems()
@@ -324,6 +344,18 @@ behind tunnel `lifeos-server` / VPC service 01a257d0-42cc-7721-a2a5-003c998b3c30
   (`takeShared`/`openShared`, survives sign-in via sessionStorage).
 - Offline: `api()` throws `OfflineError` on network failure; adds and ticks go to the localStorage `outbox`
   (`#outbox-banner`) and `flushOutbox()` sends them on `online` and at boot. Only idempotent-ish POSTs belong there.
+  v0.27: entries have ids and each is removed on its own once sent (re-reading storage each step); GETs kept for
+  offline time out after 12 s; a 200 that isn't JSON counts as unreachable.
+- v0.27 start-up: with a saved /api/me the app routes at once and asks for /api/today early (`fetchEarly`); Today and
+  To-do show the saved copy first (same day, under 12 h, approvals hidden, "Updating…", aria-busy, no hooks) and
+  then the fresh one. Hooks run only after every script has loaded (`allScriptsRun`). Home and Settings loaders are
+  throttled to once a minute (`recently`).
+- v0.27 service worker: precaches the app's files (install fails if any answer is offline, redirected or not ok, so a
+  phone never gets half a version), serves them cache-first, other pages cached on first use, never caches a URL with
+  a query. The server stamps its CACHE name with the version and a hash of web/ (`_service_worker_text`), so any
+  change to web/ ships. A new version reloads the page by itself only within 10 s of opening and when nothing is
+  being typed; otherwise `#update-banner` offers Reload. `pushsubscriptionchange` re-subscribes; `refreshPush()`
+  re-sends the subscription once a day.
 
 ## Conventions
 - **Safety first.** Every AI action goes through `tools.py` policies. Spending money, sending messages, unlocking,
@@ -352,7 +384,13 @@ behind tunnel `lifeos-server` / VPC service 01a257d0-42cc-7721-a2a5-003c998b3c30
   doctor working, and add tests with the fakes in `tests/conftest.py`.
 - **Front end:** build DOM with `el()` and `textContent` (never innerHTML). Accessibility is a requirement: WCAG 2.2
   AA, 48 px+ targets, labels on every control, live regions for updates; re-run the axe check after UI changes.
-  Bump the `CACHE` name in `web/sw.js` and `__version__` in `lifeos/__init__.py` when shipping.
+  Bump `__version__` in `lifeos/__init__.py` when shipping (the server stamps sw.js's CACHE name itself).
+  Every /app page runs under `APP_CSP` (app.py): no inline scripts or on* attributes, no outside scripts, images or
+  fetches. Links from data go through `unsafeUrl()` in `el()`. Browser tests run with bypass_csp
+  (test_the_app_runs_under_its_content_security_policy keeps it on); tests that fake answers with page.route need
+  `service_workers="block"` (a page the service worker controls bypasses page.route).
+- Tests: conftest's `_no_internet` blocks every non-loopback connection; `settle()` waits for the background
+  solve/sort threads between tests. Pin dates in tests that depend on today.
 - Dates and times are UK (Europe/London). Plain English in all user-facing text.
 - The kids' tablet (KIDS role) may only tick chores, log reading, tick homework, tick routine steps and undo its own
   tick (10 minutes); adding/removing homework, changing routines and paying out stay adult-only. Stars are never money.
@@ -368,7 +406,9 @@ behind tunnel `lifeos-server` / VPC service 01a257d0-42cc-7721-a2a5-003c998b3c30
   instructions. The Wi-Fi password, boxes, freezer and contents never go to the assistant or Google; the display shows
   the Wi-Fi code only during a visit. Claims to shops are Gmail drafts only.
 - "This computer" means `localonly.is_local` (quit, phone access setup, the key page), never the client address
-  alone. Documents and the contents list never go to the assistant or Google; document numbers are refused.
+  alone. v0.27: routes that could take Life OS over (backup restore, update upload, keys, move start) need a signed-in
+  adult's session cookie (`signed_in_adult`), never the household key alone; /health tells strangers only ok and
+  version; no /docs; wrong household keys are rate-limited (LoginLimiter). Documents and the contents list never go to the assistant or Google; document numbers are refused.
   Meter readings to suppliers are Gmail drafts only. Christmas and garden never buy anything.
 - Offline (v0.21): app.js keeps the last /api/me, today, todos, tasks?... and meals responses in localStorage
   (`lifeos.offline:`) on an adult's phone, shows them with a dated banner when Life OS can't be reached, hides ticks

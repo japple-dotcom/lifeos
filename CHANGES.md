@@ -1,5 +1,23 @@
 # What's new
 
+## 0.27.0
+**Faster, steadier and safer: a check-up of the whole of Life OS.**
+- **Opens at once.** The phone shows your last Today and To-do straight away (marked "Updating…") while it fetches
+  new ones. Your to-do lists are read from Google in one go instead of one by one.
+- **No more long hangs.** A slow Google answer gives up after 20 seconds instead of 60, and a dropped connection is
+  tried once more. A slow photo upload no longer holds up everyone else.
+- **Updates arrive whole.** Each phone gets the new version complete, never a mix of old and new screens. If you're
+  in the middle of something, a Reload button appears instead of the app jumping.
+- **Nothing you add offline is lost.** Fixed a case where items kept on the phone while offline could be dropped
+  when they were sent.
+- **Notifications.** Every phone gets them even if another phone's link has expired. Ones held for quiet hours are
+  kept until they've really gone, and evening reminders only count as sent once they have.
+- **Repeating to-dos.** The next one is added before the old one is ticked off, so a hiccup can't lose it.
+- **Safer.** Tighter limits on what the assistant can switch (never whole rooms or the whole house at once, and
+  scenes you haven't allowed need a tap), a pause after repeated wrong household keys, private home details kept
+  from the assistant, and the app's pages only run Life OS's own code.
+- **Kitchen display** says when it last updated if Life OS can't be reached.
+
 ## 0.26.5
 - Your own Google Tasks list (My Tasks) now shows in Life OS: in To-do and in Today's "due" list, with a
   "Google Tasks" label. Reminders with a date stay in Google Tasks so their times still work; tick them in either place.
