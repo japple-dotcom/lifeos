@@ -76,6 +76,8 @@ lifeos/                 the service
                         each sender's "Waiting on" Tasks list and act on ticks there (book suggested time / complete);
                         v0.26.5: todos.my_tasks/with_my_tasks show the signed-in adult's own @default items (dated
                         reminders stay there) in /api/todos and Today, flagged reminder; complete_todo ticks them there;
+                        v0.26.6: /api/today "soon" = dated jobs 1-7 days away (Today's "Next 7 days"); app.js
+                        reloadOnReturn re-reads Today/To-do/Lists with fresh=1 whenever the app comes back to the front;
                         write_back keeps a "--- Life OS ---" block in each task's notes (merge_notes keeps the
                         person's own text); status()/run() back Settings > Gemini and Google apps
   household.py          Rule-based features: renewals, chores/pocket money, meals (+ meals_to_shopping), quiet hours

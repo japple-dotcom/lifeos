@@ -1238,3 +1238,43 @@ def test_v026_android_layout_tabs_pages_back_and_ask(base_url, browser):
     page.locator("#chat .msg.ai:not(.thinking)").last.wait_for()
     assert not errors, errors
     ctx.close()
+
+
+def test_v0266_next_7_days_and_reload_on_coming_back(base_url, browser):
+    """Something added in Google Tasks while Life OS was in the background is there when you switch back."""
+    url, svc = base_url
+    from lifeos.integrations.google import DEFAULT_LIST
+    g = svc.google.people["me"]
+    due = lambda n: (date.today() + timedelta(days=n)).isoformat()  # noqa: E731
+    ctx, page = _phone(browser)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.request.post(f"{url}/api/login", data=json.dumps({"key": "demo", "person": "me"}),
+                      headers={"Content-Type": "application/json"})
+    back = """() => { for (const v of ['hidden', 'visible']) {
+        Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange')); } }"""
+    added = []
+    try:
+        page.goto(f"{url}/app/#today")
+        page.locator("#soon-block").wait_for()
+        for where, title in (("#today", "Added while away one"), ("#tasks", "Added while away two")):
+            page.goto(f"{url}/app/{where}")
+            page.wait_for_timeout(3200)
+            added.append(g.add_task(DEFAULT_LIST, title, due=due(2)))
+            assert page.get_by_text(title).count() == 0
+            page.evaluate(back)
+            box = "#soon-list" if where == "#today" else "#todo-groups"
+            page.locator(box).get_by_text(title).wait_for(timeout=5000)
+        # Nothing being typed is lost
+        page.wait_for_timeout(3200)
+        page.locator("#todo-text").fill("half a thought")
+        page.evaluate(back)
+        page.wait_for_timeout(800)
+        assert page.locator("#todo-text").input_value() == "half a thought"
+        assert not errors, errors
+    finally:
+        for t in g.list_tasks(DEFAULT_LIST):
+            if t["title"].startswith("Added while away"):
+                g.complete_task(DEFAULT_LIST, t["id"])
+        ctx.close()

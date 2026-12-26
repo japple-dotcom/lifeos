@@ -457,7 +457,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
 
     @app.get("/api/today")
     def today(fresh: bool = False, person: str = Depends(current_person)):
-        warnings, events, tasks, next_up = [], [], [], []
+        warnings, events, tasks, soon, next_up = [], [], [], [], []
         if fresh and svc.google and hasattr(svc.google, "forget_cached"):
             svc.google.forget_cached()
         if svc.google:
@@ -472,12 +472,15 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
                 for t in todos.with_my_tasks(svc, person, todos.list_todos(svc)):
                     if t["bucket"] == "now" and t["id"] not in shown:
                         tasks.append({**t, "overdue": t["days"] is not None and t["days"] < 0})
+                    elif t["days"] is not None and 1 <= t["days"] <= 7 and t["id"] not in shown:
+                        soon.append(t)  # v0.26.6: Today's "Next 7 days"
                 tasks = tasks[:8]
             except Exception as e:
                 warnings.append(f"To-dos: {aierrors.explain_google(e)}")
         else:
             warnings.append("No Google account connected yet. Go to Settings to connect one.")
         return {"name": name_of(person), "events": events, "tasks": tasks,
+                "soon": soon[:10], "soon_more": max(0, len(soon) - 10),
                 "approvals": svc.store.list_pending(), "chores": svc.store.recent_chores(5), "warnings": warnings,
                 "brief": svc.store.latest_brief(), "renewals": household.upcoming_renewals(svc, 60),
                 "dinner": household.dinner_on(svc), "waiting": waiting_on(), "next_up": next_up,
@@ -500,8 +503,10 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
             raise HTTPException(503, "Connect a Google account first (Settings > Google accounts).")
 
     @app.get("/api/todos")
-    def api_todos(person: str = Depends(current_person)):
+    def api_todos(fresh: bool = False, person: str = Depends(current_person)):
         need_google()
+        if fresh and hasattr(svc.google, "forget_cached"):
+            svc.google.forget_cached()
         try:
             items = todos.list_todos(svc)
         except Exception as e:
@@ -1060,9 +1065,12 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         return person if list_owner == "mine" else None
 
     @app.get("/api/tasks")
-    def api_tasks(list_name: str = "Shopping", owner: str = "shared", person: str = Depends(current_person)):
+    def api_tasks(list_name: str = "Shopping", owner: str = "shared", fresh: bool = False,
+                  person: str = Depends(current_person)):
         if not svc.google:
             raise HTTPException(503, "No Google account connected yet. Go to Settings to connect one.")
+        if fresh and hasattr(svc.google, "forget_cached"):
+            svc.google.forget_cached()
         groups = [{"owner": "shared", "label": "Shared lists", "lists": s.task_lists}]
         if person in svc.google.people:  # everyone's own Google Tasks lists (My Tasks and the rest), the owner's too
             try:

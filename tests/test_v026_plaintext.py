@@ -201,3 +201,33 @@ def test_my_tasks_failing_never_hides_the_household_list(svc, monkeypatch):
     monkeypatch.setattr(todos, "my_tasks", lambda svc, person: (_ for _ in ()).throw(RuntimeError("boom")))
     got = client_for(svc).get("/api/todos").json()["todos"]
     assert [t["title"] for t in got] == ["Bleed the radiators"]
+
+
+def test_today_lists_what_is_due_in_the_next_7_days(svc):
+    """v0.26.6: dated jobs 1 to 7 days away, household and your own My Tasks, soonest first; never twice."""
+    from datetime import timedelta
+    from lifeos import bridge
+    from lifeos.household import today_local
+    household_svc(svc)
+    g, day = svc.google.people["me"], today_local(svc.settings)
+    for title, n in (("Gemma invoice", 3), ("Presentation", 2), ("Coinbase", -3), ("Next month", 8), ("In a week", 7)):
+        g.add_task(bridge.DEFAULT_LIST, title, due=(day + timedelta(days=n)).isoformat())
+    svc.google.people["wife"].add_task(bridge.DEFAULT_LIST, "Sue's own", due=(day + timedelta(days=2)).isoformat())
+    r = client_for(svc).get("/api/today").json()
+    assert [t["title"] for t in r["soon"]] == ["Presentation", "Gemma invoice", "In a week"] and r["soon_more"] == 0
+    assert [t["title"] for t in r["tasks"]] == ["Coinbase"]
+    for i in range(12):
+        g.add_task(bridge.DEFAULT_LIST, f"Job {i}", due=(day + timedelta(days=4)).isoformat())
+    r = client_for(svc).get("/api/today").json()
+    assert len(r["soon"]) == 10 and r["soon_more"] == 5
+
+
+def test_coming_back_to_the_app_reads_google_again(svc, monkeypatch):
+    household_svc(svc)
+    calls = []
+    monkeypatch.setattr(svc.google, "forget_cached", lambda: calls.append(1), raising=False)
+    c = client_for(svc)
+    c.get("/api/todos"), c.get("/api/tasks?list_name=Shopping")
+    assert not calls
+    assert c.get("/api/todos?fresh=1").status_code == 200 and c.get("/api/tasks?list_name=Shopping&fresh=1").status_code == 200
+    assert len(calls) == 2
