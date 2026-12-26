@@ -36,7 +36,7 @@ def describe(svc: Services, tool: str, args: dict) -> tuple[str, int]:
         # v0.27: everything else the call carries is shown too (a script's settings, a media address), so the tap
         # approves exactly what will happen
         extra = {k: v for k, v in (args.get("data") or {}).items() if k != "entity_id"}
-        more = f"\nWith: {json.dumps(extra, sort_keys=True)[:400]}" if extra else ""
+        more = f"\nWith: {json.dumps(extra, sort_keys=True, default=str)}" if extra else ""  # all of it
         return f"{words} {target}".strip() + more, SECURITY_TTL_MIN
     if tool == "send_draft":
         summary = args.get("summary") or "Send an email"

@@ -36,12 +36,18 @@ phone ──https──> Cloudflare Worker "lifeos" (lifeos.<you>.workers.dev)
 ## Moving to a server (v0.24)
 
 With a second binding, `SERVER` (Workers VPC service `lifeos-server` over its own tunnel), the Worker sends everything
-to the server once its `/health` answers as Life OS (checked every 30 s; 3 s timeout), and to the Mac until then. The
+to the server. v0.27: no `/health` question in front of requests while the server is fine: a fresh copy of the Worker
+and one whose last answer from the server was Life OS send requests straight there, and the answer itself decides.
+When the server doesn't answer as Life OS, a request without a body goes to the Mac at once (a POST gets "offline",
+and the phone sends it again), and the next request asks `/health` first (3 s limit; not ready = the Mac for 15 s).
+After 30 s without an answer, `/health` is also asked in the background (8 s limit), so a stuck server is noticed.
+The this-computer lock (`/local`, `/setup`) is tested on the path decoded as Life OS decodes it (`plainPath`). The
 move uses three fixed routes: `POST /_server/move/pull` (to the waiting server), `GET /_mac/move/bundle` and
 `POST /_mac/move/done` (to the Mac's `/api/move/*`, with the one-off move code). Every other `/_server/` and `/_mac/`
 path is 404. A Mac that has moved answers `X-LifeOS-Moved`, which counts as "computer off". Runbook: `docs/server.md`.
 
-Deployed now: only the `MAC` binding (the move routes answer "no server yet"). Before v0.24 the deployed version was
-`27d5d81b-ddf4-47a9-8663-0c8865f52af9` (roll back to it in Deployments if ever needed).
+Deployed: both bindings, `MAC` and `SERVER` (since 8 Dec 2026, version `ccff38bd-8ae4-4c7b-9401-64a97d23ddff`, the
+v0.24 code). Redeploy with BOTH bindings: one without `SERVER` sends everything to the Mac, which is off duty, so every
+phone shows "offline". Before v0.24 the deployed version was `27d5d81b-ddf4-47a9-8663-0c8865f52af9`.
 
 Tests: `node --test cloudflare/test/*.test.mjs` (run in CI with the Python tests).

@@ -29,7 +29,8 @@ def read_env(path: Path | None = None) -> dict[str, str]:
     path = path or paths.env_file()
     out = {}
     if path.exists():
-        for line in path.read_text().splitlines():
+        for line in path.read_text().split("\n"):  # v0.27: "\n" only (splitlines also splits on \u2028 and others)
+            line = line.rstrip("\r")
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 out[k.strip()] = v.strip()
@@ -53,14 +54,16 @@ def household_key() -> str:
 
 def write_env(values: dict[str, str], path: Path | None = None) -> None:
     """Merges values into .env, keeping comments and anything not being changed."""
-    for k, v in values.items():  # v0.27: a value can't carry a line break, which would write extra settings
-        if any(ch in str(v) for ch in "\r\n\0"):
-            raise ValueError(f"{k} can't contain a line break.")
+    for k, v in values.items():  # v0.27: a value can't carry a line break (of any kind) or a control character
+        if not str(v).isprintable():
+            raise ValueError(f"{k} can't contain a line break or a hidden character.")
     path = path or paths.env_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     example = paths.CODE_ROOT / ".env.example"
     source = path if path.exists() else (example if example.exists() else None)
-    template = source.read_text().splitlines() if source else []
+    template = [ln.rstrip("\r") for ln in source.read_text().split("\n")] if source else []
+    if template and template[-1] == "":  # the file's own last line break
+        template.pop()
     seen, lines = set(), []
     for line in template:
         m = re.match(r"^([A-Z0-9_]+)=(.*)$", line)
@@ -152,8 +155,8 @@ def update_env(changes: dict[str, str]) -> list[str]:
         if not re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+(/[\w\-./]*)?", values["HA_URL"]):
             raise ValueError("The Home Assistant address looks like http://homeassistant.local:8123.")
     for k, v in values.items():
-        if any(ch in v for ch in "\r\n\0"):
-            raise ValueError(f"{k} can't contain a line break.")
+        if not v.isprintable():
+            raise ValueError(f"{k} can't contain a line break or a hidden character.")
     if values:
         write_env(values)
     return sorted(values)

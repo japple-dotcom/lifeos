@@ -4,18 +4,24 @@
 **Faster, steadier and safer: a check-up of the whole of Life OS.**
 - **Opens at once.** The phone shows your last Today and To-do straight away (marked "Updating…") while it fetches
   new ones. Your to-do lists are read from Google in one go instead of one by one.
-- **No more long hangs.** A slow Google answer gives up after 20 seconds instead of 60, and a dropped connection is
-  tried once more. A slow photo upload no longer holds up everyone else.
+- **No more long hangs.** Each try at a slow Google answer gives up after 20 seconds instead of 60 (with one more
+  try, about 40 seconds at most), and when Google can't be reached it isn't asked again for every list. A slow photo
+  upload no longer holds up everyone else.
 - **Updates arrive whole.** Each phone gets the new version complete, never a mix of old and new screens. If you're
   in the middle of something, a Reload button appears instead of the app jumping.
 - **Nothing you add offline is lost.** Fixed a case where items kept on the phone while offline could be dropped
   when they were sent.
 - **Notifications.** Every phone gets them even if another phone's link has expired. Ones held for quiet hours are
   kept until they've really gone, and evening reminders only count as sent once they have.
-- **Repeating to-dos.** The next one is added before the old one is ticked off, so a hiccup can't lose it.
+- **Repeating to-dos.** A hiccup while adding the next one can't lose it: it's added again on the next check.
 - **Safer.** Tighter limits on what the assistant can switch (never whole rooms or the whole house at once, and
-  scenes you haven't allowed need a tap), a pause after repeated wrong household keys, private home details kept
-  from the assistant, and the app's pages only run Life OS's own code.
+  scenes you haven't allowed need a tap), a pause after repeated wrong household keys, and the app's pages only run
+  Life OS's own code.
+- **Private things stay private.** Anything that looks like a password, a PIN, a gate or alarm code or the Wi-Fi
+  (in the home manual or home details) is kept from the assistant, Google Tasks, the spreadsheet copy and the kitchen
+  display, even if Private wasn't ticked. Ones saved before are taken off Google Tasks.
+- **Google back after a blip.** If Google couldn't be reached when Life OS started, it tries again every 5 minutes
+  instead of saying no account is connected until a restart.
 - **Kitchen display** says when it last updated if Life OS can't be reached.
 
 ## 0.26.5

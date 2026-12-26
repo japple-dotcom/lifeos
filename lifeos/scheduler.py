@@ -191,7 +191,9 @@ def start_scheduler(agent) -> BackgroundScheduler:
              CronTrigger(minute=17, timezone=s.tz)),
             # v0.22: the radio (songs counted every 5 seconds while a show is on; shows that start by themselves)
             ("radio", _safe("radio", lambda: radio.tick_all(v)), IntervalTrigger(seconds=5)),
-            ("radio_auto", _safe("radio shows", lambda: radio.auto_tick(v)), CronTrigger(minute="*", timezone=s.tz))):
+            ("radio_auto", _safe("radio shows", lambda: radio.auto_tick(v)), CronTrigger(minute="*", timezone=s.tz)),
+            # v0.27: a Google account that couldn't load (Google unreachable at start) is tried again
+            ("google_retry", _safe("Google accounts", lambda: _retry_google(v)), IntervalTrigger(minutes=5))):
         sched.add_job(fn, trig, id=job_id, max_instances=1, coalesce=True,
                       executor="ai" if job_id in AI_JOBS else "default")
     # Spoken announcements on a Google speaker (voice.announce in settings.yaml), e.g. the brief at 07:15 on weekdays.
@@ -266,9 +268,18 @@ def stalled_job(svc) -> None:
 
 
 def bridge_job(agent) -> None:
-    from . import bridge
+    from . import bridge, manual
     if agent.svc.google:
+        manual.tidy_private(agent.svc)  # v0.27: entries that look private come off Google Tasks
         bridge.run(agent.svc, agent)
+
+
+def _retry_google(svc) -> None:
+    g = getattr(svc, "google", None)
+    retry = getattr(g, "retry_pending", None)
+    if retry is not None:
+        for person in retry():
+            log.info("Google account for %s is connected again", person)
 
 
 def requests_job(svc) -> None:

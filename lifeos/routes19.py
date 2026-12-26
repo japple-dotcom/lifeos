@@ -78,8 +78,10 @@ def add_routes(app, svc, agent, d: SimpleNamespace) -> None:
         return r
 
     # ---------- Settings > Sign in a phone: a one-time QR code (no menu bar icon needed) ----------
+    signed_in_adult = getattr(d, "signed_in_adult", None) or person_dep
+
     @app.post("/api/phones/sign-in-code")
-    def api_sign_in_code(body: dict = BODY, person: str = Depends(person_dep)):
+    def api_sign_in_code(body: dict = BODY, person: str = Depends(signed_in_adult)):
         who = str(body.get("person") or person)
         if who not in (svc.settings.household.get("adults") or ["me"]):
             raise HTTPException(400, "Choose one of the grown-ups.")

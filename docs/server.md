@@ -46,7 +46,8 @@ bridge) runs on the server.
    ```
 3. When the tunnel shows healthy: create the VPC service `lifeos-server` (tunnel `lifeos-server`, host localhost,
    port 8800), add it to the Worker as `SERVER` next to `MAC`, and redeploy. Until the move the Worker keeps using the
-   Mac: it only switches once the server answers as Life OS (a waiting server says `X-LifeOS-Waiting`).
+   Mac: a waiting server says `X-LifeOS-Waiting`, so reads go on to the Mac (v0.27: a fresh copy of the Worker tries
+   the server first; a POST it meets there is answered "offline" once, and the phone sends it again).
 
 ### 3. Joe: press Move
 Settings > Updates and this computer > **Move Life OS to a server** > **Yes, move Life OS to the server now**, on a

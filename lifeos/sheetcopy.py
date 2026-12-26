@@ -85,13 +85,17 @@ def tabs(svc) -> dict[str, list[list]]:
         if table == "notes" and "key" in cols:  # saved facts: leave out any called a password, code and so on
             k = cols.index("key")
             rows = [r for r in rows if not _secret(str(r[k]).replace(" ", "_"))]
+        if table == "home_details":  # v0.27: details that look like a password, a code or the Wi-Fi
+            from . import manual
+            rows = [r for r in rows if not manual.looks_private(*r)]
         out[title] = [[cols[i].replace("_", " ").capitalize() for i in keep]] + [[_cell(r[i]) for i in keep] for r in rows]
     for kind in svc.store.record_kinds():
         if kind in PRIVATE_KINDS or kind in SKIP_KINDS:
             continue
         items = svc.store.records(kind)
         if kind == "manual":
-            items = [r for r in items if not r.get("private")]
+            from . import manual
+            items = [r for r in items if not manual.is_private(r)]
         if items:
             out[KINDS.get(kind, f"Records: {kind}")[:90]] = _rows_from_dicts(items)
     try:

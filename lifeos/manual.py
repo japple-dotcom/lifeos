@@ -13,15 +13,28 @@ import secrets
 log = logging.getLogger("lifeos.manual")
 LIST = "Home manual"
 SECTIONS = ["Water", "Electrics", "Heating", "Gas", "Internet", "Bins", "Appliances", "Safety", "Outside", "Other"]
-PRIVATE_WORDS = re.compile(  # v0.27: also the words a router label or an alarm panel uses
-    r"password|passcode|passphrase|pin\b|alarm code|alarm pin|disarm|code is|key safe|lockbox|wi-?fi key|"
-    r"wireless key|network key|security key|wpa|psk\b", re.I)
+PRIVATE_WORDS = re.compile(  # v0.27: also the words a router label, an alarm panel or a gate uses
+    r"password|passcode|passphrase|\bpin\b\s*(code|number|no\.?|is)?\s*[:=-]?\s*\d{3,}|\bpin (code|number)\b|"
+    r"alarm code|alarm pin|disarm|code is|key ?safe|key ?box|lock ?box|"
+    r"combination|wi-?fi|wireless key|network key|security key|\bwpa|\bpsk\b|\bssid\b|"
+    r"\b(gate|door|garage|entry|access|shed|lock|safe|alarm|keypad|padlock)\s+code\b|\bcode\s*[:=]?\s*\d{3,}",
+    re.I)
 STARTERS = [("Water", "Stopcock"), ("Electrics", "Fuse box"), ("Heating", "Boiler"), ("Gas", "Gas meter"),
             ("Internet", "Wi-Fi"), ("Bins", "Bin day")]
 
 
+def looks_private(*texts) -> bool:
+    """v0.27: words that mean a password, a code or the Wi-Fi. Such things never go to the assistant, Google Tasks,
+    the spreadsheet copy or the kitchen display, whether or not someone ticked Private."""
+    return bool(PRIVATE_WORDS.search(" ".join(str(t or "") for t in texts)))
+
+
+def is_private(rec: dict) -> bool:
+    return bool(rec.get("private")) or looks_private(rec.get("title"), rec.get("details"))
+
+
 def entries(svc, include_private: bool = True) -> list[dict]:
-    rows = [r for r in svc.store.records("manual") if include_private or not r.get("private")]
+    rows = [r for r in svc.store.records("manual") if include_private or not is_private(r)]
     order = {s: i for i, s in enumerate(SECTIONS)}
     return sorted(rows, key=lambda r: (order.get(r.get("section"), 99), r.get("title", "").lower()))
 
@@ -32,13 +45,30 @@ def save(svc, title: str, details: str, section: str = "Other", private: bool | 
         raise ValueError("Give it a name and say where it is or what to do.")
     section = section if section in SECTIONS else "Other"
     old = svc.store.get("manual", rid) if rid else None
-    if private is None:
-        private = bool(PRIVATE_WORDS.search(f"{title} {details}"))
+    private = bool(private) or looks_private(title, details)  # v0.27: a password stays private even if unticked
     rec = {"title": title, "details": details, "section": section, "private": bool(private),
            "gtask_id": (old or {}).get("gtask_id", "")}
     rid = rid or secrets.token_hex(4)
     rec = _mirror(svc, rec)
     return svc.store.put("manual", rid, rec)
+
+
+def tidy_private(svc) -> int:
+    """v0.27: entries saved before Life OS knew they looked private (a Wi-Fi password, a gate code): marked private
+    and taken off the Google Tasks copy. Returns how many changed."""
+    changed = 0
+    for r in svc.store.records("manual"):
+        if r.get("private") and not r.get("gtask_id"):
+            continue
+        if not is_private(r):
+            continue
+        rec = {k: v for k, v in r.items() if k not in ("id", "at")}
+        rec.update(private=True)
+        _unmirror(svc, rec)
+        rec["gtask_id"] = ""
+        svc.store.put("manual", r["id"], rec)
+        changed += 1
+    return changed
 
 
 def delete(svc, rid: str) -> bool:

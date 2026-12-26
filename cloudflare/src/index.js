@@ -16,8 +16,9 @@ const SHELL_SOURCE = "https://raw.githubusercontent.com/japple-dotcom/lifeos/mai
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8",
   webmanifest: "application/manifest+json", json: "application/json", png: "image/png", svg: "image/svg+xml" };
 
-// Pages that only ever open on the computer itself (Life OS checks this too; this is a second lock)
-const THIS_COMPUTER_ONLY = [/^\/local(\/|$)/i, /^\/setup(\/|$)/i];
+// Pages that only ever open on the computer itself (Life OS checks this too; this is a second lock). Tested on the
+// path as Life OS sees it; "\n?" because Python's "$" also matches before a final line break ("/setup%0a").
+const THIS_COMPUTER_ONLY = /^\/(local|setup)(\/|\n?$)/i;
 
 // The path as Life OS will see it (v0.27): its web server decodes %xx once, so "/%6Cocal/key" and "/local%2Fkey" are
 // "/local/key" there. Decoded byte by byte like Python's unquote, so a malformed one never throws.
@@ -45,6 +46,7 @@ export const COMPUTER_OFF = "Can't reach Life OS: its computer is off, asleep or
 // asks /health first, and a server that isn't ready is asked again only every 15 s.
 let serverState = { ready: null, at: 0 }; // ready: true, false, or null (this copy hasn't heard from it yet)
 const NOT_READY_FOR_MS = 15000;
+const RECHECK_AFTER_MS = 30000; // no answer from the server for this long: /health is asked too, off the request path
 
 // After a failure or a move: ask /health before the next request. Tests pass a state of their own.
 export function resetServerState(state = { ready: false, at: 0 }) { serverState = state; }
@@ -53,25 +55,49 @@ async function serverReady(env) {
   if (!env.SERVER) return false;
   if (serverState.ready !== false) return true;
   if (Date.now() - serverState.at < NOT_READY_FOR_MS) return false;
-  let ready = false;
-  try {
-    const ask = env.SERVER.fetch(new Request(`${LIFEOS}/health`, { headers: { "x-lifeos-via": "cloudflare" } }));
-    const late = new Promise((_, no) => setTimeout(() => no(new Error("slow")), 3000)); // never hold a phone up long
-    const r = await Promise.race([ask, late]);
-    ready = r.ok && !!r.headers.get("x-lifeos") && !r.headers.get("x-lifeos-waiting") && !r.headers.get("x-lifeos-moved");
-  } catch { ready = false; }
+  const ready = await askHealth(env, 3000); // never hold a phone up long
   serverState = { ready, at: Date.now() };
   return ready;
+}
+
+async function askHealth(env, ms) {
+  try {
+    const ask = env.SERVER.fetch(new Request(`${LIFEOS}/health`, { headers: { "x-lifeos-via": "cloudflare" } }));
+    const late = new Promise((_, no) => setTimeout(() => no(new Error("slow")), ms));
+    const r = await Promise.race([ask, late]);
+    return r.ok && !!r.headers.get("x-lifeos") && !r.headers.get("x-lifeos-waiting") && !r.headers.get("x-lifeos-moved");
+  } catch { return false; }
+}
+
+// v0.27: a server that takes connections but never answers (stuck) is noticed in the background, so the phones
+// after it are told "offline" at once instead of each waiting for its own time limit
+async function recheckServer(env) {
+  serverState = { ready: true, at: Date.now() }; // one check at a time
+  if (!(await askHealth(env, 8000))) serverState = { ready: false, at: Date.now() };
+}
+
+// The computer's answer, or null when it isn't Life OS answering: the tunnel's own error (a server error without
+// Life OS's mark), a computer Life OS has moved away from, or a server still waiting for the move
+async function tryComputer(binding, request, url) {
+  let res;
+  try {
+    res = await binding.fetch(toComputer(request, url));
+  } catch {
+    return null;
+  }
+  if ((res.status >= 500 && !res.headers.get("x-lifeos")) || res.headers.get("x-lifeos-moved") ||
+      res.headers.get("x-lifeos-waiting")) return null;
+  return res;
 }
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/" || url.pathname === "/app") return Response.redirect(`${url.origin}/app/${url.search}`, 302);
-    if (THIS_COMPUTER_ONLY.some((r) => r.test(plainPath(url.pathname)))) {
+    if (THIS_COMPUTER_ONLY.test(plainPath(url.pathname))) {
       return new Response("That page only opens on the computer Life OS runs on.", {
         status: 403, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
@@ -98,26 +124,23 @@ export default {
       }
     }
     // ---- everything else: the server once it's running, otherwise the Mac ----
-    const onServer = await serverReady(env);
-    const backend = onServer ? env.SERVER : env.MAC;
-    const forward = toComputer(request, url);
-    let res;
-    try {
-      res = await backend.fetch(forward);
-    } catch {
-      if (onServer) resetServerState();
-      return computerOff(request, env, url);
+    if (await serverReady(env)) {
+      if (serverState.ready === true && Date.now() - serverState.at > RECHECK_AFTER_MS && ctx?.waitUntil) {
+        ctx.waitUntil(recheckServer(env));
+      }
+      const res = await tryComputer(env.SERVER, request, url);
+      if (res) {
+        serverState = { ready: true, at: Date.now() };
+        return fromComputer(res, url);
+      }
+      resetServerState(); // the next request asks /health first
+      // A request with a body has been read: the app keeps it and sends it again shortly. One without can go to the
+      // Mac now (on duty again after a switch back, or during a move)
+      if (!["GET", "HEAD"].includes(request.method)) return computerOff(request, env, url);
     }
-    // Life OS marks its own answers (X-LifeOS). A server error without that mark came from the tunnel: Life OS
-    // isn't running, or the computer can't be reached. A computer Life OS has moved away from counts as off too, and
-    // so does a server still waiting for the move (it's never Life OS).
-    if ((res.status >= 500 && !res.headers.get("x-lifeos")) || res.headers.get("x-lifeos-moved") ||
-        res.headers.get("x-lifeos-waiting")) {
-      if (onServer) resetServerState();
-      return computerOff(request, env, url);
-    }
-    if (onServer && serverState.ready !== true) serverState = { ready: true, at: Date.now() };
-    return fromComputer(res, url);
+    if (!env.MAC) return computerOff(request, env, url);
+    const res = await tryComputer(env.MAC, request, url);
+    return res ? fromComputer(res, url) : computerOff(request, env, url);
   },
 };
 

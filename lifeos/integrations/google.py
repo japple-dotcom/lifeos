@@ -21,6 +21,12 @@ DEFAULT_LIST = "@default"  # each person's main Google Tasks list ("My Tasks"); 
 HTTP_TIMEOUT = 20
 RETRIES = 1
 BATCH_SIZE = 50  # requests per batch (Google allows more; a household has a dozen lists)
+LOOKUP_RETRY_SECONDS = 30  # after Google failed to give the list names, ask again no sooner than this
+
+
+class NoList(list):
+    """v0.27: "there's no such list in Google Tasks", an empty answer that wasn't read from Google. Life OS tells it
+    apart from a list that was read and is empty, so "every list failed" still means Google couldn't be reached."""
 
 TASKS_SCOPE = "https://www.googleapis.com/auth/tasks"
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar"
@@ -105,6 +111,7 @@ class Google:
         self.sheets_api = services.get("sheets")
         self._list_ids: dict[str, str] = {}
         self._lists_at: float | None = None  # when the list names were last looked up
+        self._lookup_failed: tuple[float, Exception] | None = None  # when and why the last look-up failed
 
     # ---------- Sheets: the spreadsheet copy (drive.file reaches only the files Life OS made) ----------
     def has_sheets(self) -> bool:
@@ -154,8 +161,16 @@ class Google:
         key = name.lower()
         if key not in self._list_ids and (self._lists_at is None
                                           or time.monotonic() - self._lists_at > self.LIST_NAMES_SECONDS):
-            self._list_ids = {tl["title"].lower(): tl["id"]
-                              for tl in _again(self.tasks_api.tasklists().list(maxResults=100)).get("items", [])}
+            failed = self._lookup_failed
+            if failed and time.monotonic() - failed[0] < LOOKUP_RETRY_SECONDS:
+                raise failed[1]  # Google just failed this: don't wait on it again for every list
+            try:
+                items = _again(self.tasks_api.tasklists().list(maxResults=100)).get("items", [])
+            except Exception as e:
+                self._lookup_failed = (time.monotonic(), e)
+                raise
+            self._lookup_failed = None
+            self._list_ids = {tl["title"].lower(): tl["id"] for tl in items}
             self._lists_at = time.monotonic()
         if key not in self._list_ids:
             if not create:
@@ -196,7 +211,7 @@ class Google:
     def list_tasks(self, list_name: str, include_completed: bool = False) -> list[dict]:
         lid = self._list_id(list_name)
         if lid is None:
-            return []
+            return NoList()
         try:
             res = _again(self.tasks_api.tasks().list(
                 tasklist=lid, showCompleted=include_completed, maxResults=100))
@@ -217,7 +232,7 @@ class Google:
                 out[name] = e
                 continue
             if lid is None:
-                out[name] = []  # no such list (yet): nothing in it
+                out[name] = NoList()  # no such list (yet): nothing in it, and nothing was read
             else:
                 ids[name] = lid
         names = list(ids)

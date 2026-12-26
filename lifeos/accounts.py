@@ -44,6 +44,7 @@ class _Serialised:
         self._locks = {k: threading.RLock() for k in ("tasks", "calendar", "gmail", "sheets")}
         self._cache_lock = threading.Lock()
         self._cache: dict = {}
+        self._gen = 0  # v0.27: bumped by forget(): a read that started before a Refresh isn't remembered after it
 
     def _lock_for(self, name: str):
         return self._locks[self.SERVICE.get(name, "tasks")]
@@ -60,8 +61,9 @@ class _Serialised:
                     hit = self._recall(key)
                     if hit is not None:
                         return hit
+                    gen = self._gen
                     result = attr(*args, **kwargs)
-                    self._remember(key, result)
+                    self._remember(key, result, gen)
                     return result
                 try:
                     return attr(*args, **kwargs)
@@ -77,10 +79,12 @@ class _Serialised:
             return copy.deepcopy(hit[1])
         return None
 
-    def _remember(self, key, result) -> None:
+    def _remember(self, key, result, gen: int | None = None) -> None:
         now = time.monotonic()
         value = (now, copy.deepcopy(result))
         with self._cache_lock:
+            if gen is not None and gen != self._gen:
+                return  # Refresh was pressed while this was being read: it may be the old answer
             if len(self._cache) > 200:  # keys with dates in them (calendar look-ups) would otherwise pile up for good
                 self._cache = {k: v for k, v in self._cache.items() if now - v[0] < self.CACHE_SECONDS}
             self._cache[key] = value
@@ -114,6 +118,7 @@ class _Serialised:
                 else:
                     missing.append(name)
             if missing:
+                gen = self._gen
                 many = getattr(self._inner, "list_tasks_many", None)
                 if many is not None:
                     got = many(missing)
@@ -127,12 +132,13 @@ class _Serialised:
                 for name in missing:
                     res = got.get(name, RuntimeError(f"No answer for the list {name}"))
                     if not isinstance(res, Exception):
-                        self._remember(("list_tasks", (name,), ()), res)
+                        self._remember(("list_tasks", (name,), ()), res, gen)
                     out[name] = res
             return {name: out[name] for name in dict.fromkeys(list_names)}
 
     def forget(self) -> None:
         with self._cache_lock:
+            self._gen += 1
             self._cache.clear()
 
 
@@ -151,6 +157,8 @@ class GoogleAccounts:
         self.settings = settings
         self._factory = factory
         self.people: dict = dict(people) if people is not None else {}
+        self._retry: dict = {}
+        self._retry_lock = threading.Lock()
         if people is None:
             self.reload()
 
@@ -196,11 +204,30 @@ class GoogleAccounts:
         self.people = people
         self._retry = retry
 
+    def retry_pending(self) -> list[str]:
+        """v0.27, every 5 minutes from the scheduler: accounts that couldn't load because Google was unreachable
+        (most screens check who's connected before asking, so waiting to be asked would never come). Returns who
+        loaded."""
+        loaded = []
+        for person in list(self._retry):
+            self._try_again(person)
+            if person in self.people:
+                loaded.append(person)
+        return loaded
+
     def _try_again(self, person: str) -> None:
         """An account that failed to load because Google was unreachable: tried again, at most every 5 minutes."""
-        waiting = getattr(self, "_retry", {}).get(person)
+        waiting = self._retry.get(person)
         if not waiting or time.monotonic() - waiting[1] < 300:
             return
+        if not self._retry_lock.acquire(blocking=False):
+            return  # already being tried
+        try:
+            self._load_again(person, waiting)
+        finally:
+            self._retry_lock.release()
+
+    def _load_again(self, person: str, waiting: tuple) -> None:
         try:
             self.people[person] = self._make(waiting[0])
             self._retry.pop(person, None)

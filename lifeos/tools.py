@@ -7,6 +7,7 @@ Every tool returns plain JSON-able data. A tool is in one of three modes for a g
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -76,18 +77,30 @@ def home_call_problem(service: str, entity_id=None, data=None) -> str:
     places = [data] + ([data["target"]] if isinstance(data.get("target"), dict) else [])
     if any(k in where for where in places for k in BROAD_TARGETS):
         return "Name the devices one by one (not an area, floor, label or whole device)."
-    ids: list = []
+    if len(json.dumps(data, default=str)) > 1000:  # v0.27: an approval shows every setting, so they must fit
+        return "That's more detail than can be checked: keep the settings short."
+    ids = _named_ids(entity_id, data)
+    if ids is None:
+        return "Name the devices one by one."
+    domain = service.split(".")[0]
+    if any(i.lower() == "all" or not i.lower().startswith(domain + ".") for i in ids):
+        return f"A {domain} call can only reach {domain} devices, named one by one."
+    return ""
+
+
+def _named_ids(entity_id, data: dict) -> list[str] | None:
+    """Every entity a call names: entity_id, data.entity_id and data.target.entity_id (lists, or comma lists).
+    None when one of them isn't a name or a list of names."""
+    places = [data] + ([data["target"]] if isinstance(data.get("target"), dict) else [])
+    ids: list[str] = []
     for value in [entity_id] + [where.get("entity_id") for where in places]:
         if isinstance(value, str):
             ids += [v.strip() for v in value.split(",") if v.strip()]
         elif isinstance(value, list):
             ids += [str(v).strip() for v in value]
         elif value is not None:
-            return "Name the devices one by one."
-    domain = service.split(".")[0]
-    if any(i.lower() == "all" or not i.lower().startswith(domain + ".") for i in ids):
-        return f"A {domain} call can only reach {domain} devices, named one by one."
-    return ""
+            return None
+    return ids
 
 
 def home_service_policy(args: dict, svc: Services) -> str:
@@ -100,10 +113,8 @@ def home_service_policy(args: dict, svc: Services) -> str:
         return APPROVE
     if service in TAP_SERVICES:
         return APPROVE
-    if service == "scene.turn_on":
-        data = args.get("data") or {}
-        named = [args.get("entity_id"), data.get("entity_id")]
-        scenes = [str(x) for v in named for x in (v if isinstance(v, list) else [v]) if x]
+    if service == "scene.turn_on":  # v0.27: every scene the call names, its target's included
+        scenes = _named_ids(args.get("entity_id"), args.get("data") or {}) or []
         allowed = set(pol.get("allowed_scenes") or [])
         return ALLOW if scenes and all(x in allowed for x in scenes) else APPROVE
     if domain in pol.get("allowed_domains", []):
@@ -286,8 +297,7 @@ def h_home_details(svc: Services, search: str = ""):
     from . import manual
     # v0.27: private home-manual entries (key safe, alarm code, Wi-Fi password) and details that look like one never
     # go to the assistant
-    details = [r for r in svc.store.home_details()
-               if not manual.PRIVATE_WORDS.search(f"{r['area']} {r['item']} {r['details']}")]
+    details = [r for r in svc.store.home_details() if not manual.looks_private(r["area"], r["item"], r["details"])]
     rows = details + [{"area": f"Home manual: {m['section']}", "item": m["title"], "details": m["details"]}
                       for m in manual.entries(svc, include_private=False)]
     if search:

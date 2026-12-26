@@ -152,7 +152,9 @@ def clean(raw: dict) -> dict:
 
 
 def _home_details_text(svc) -> str:
-    rows = svc.store.home_details()
+    from . import manual
+    # v0.27: an alarm code or the Wi-Fi password saved as a home detail never goes to the assistant
+    rows = [r for r in svc.store.home_details() if not manual.looks_private(r["area"], r["item"], r["details"])]
     if not rows:
         return "HOME DETAILS: none recorded yet."
     return "HOME DETAILS:\n" + "\n".join(f"- {r['area']} / {r['item']}: {r['details']}" for r in rows[:120])

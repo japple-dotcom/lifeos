@@ -281,7 +281,8 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
     problems = setup_problems(s)
     for prob in problems:
         log.warning("SETUP: %s", prob)
-    limiter = LoginLimiter()
+    limiter = LoginLimiter()      # wrong household keys and sign-in codes when signing in
+    key_limiter = LoginLimiter()  # v0.27: wrong keys from scripts, devices and stickers
 
     from . import move
     off_duty = bool(move.moved(svc))  # v0.24: Life OS has moved to another computer; this one runs nothing
@@ -358,27 +359,29 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         return (s.household.get("names") or {}).get(person, person.title())
 
     # ---------- auth ----------
-    def current_viewer(lifeos_session: str | None = Cookie(default=None),
+    def current_viewer(request: Request, lifeos_session: str | None = Cookie(default=None),
                        x_lifeos_key: str | None = Header(default=None)) -> str:
         """Adults, or the read-only kitchen display."""
         who = sessions.read(s.signing_secret, lifeos_session)
         if who in (DISPLAY, KIDS) or (who and who in people()):
             return who
-        if s.api_key and x_lifeos_key == s.api_key:
+        if x_lifeos_key and _key_matches(request, x_lifeos_key):
             return DISPLAY
         raise HTTPException(status_code=401, detail="Please sign in")
 
     def _key_matches(request: Request, given: str | None) -> bool:
-        """v0.27: the household key sent by a script (Home Assistant) or a device: compared in constant time, and
-        wrong keys count towards the same limit as wrong sign-ins (they used to be unlimited)."""
+        """v0.27: the household key sent by a script (Home Assistant), a device or an NFC sticker: compared in constant
+        time, and wrong keys are limited (they used to be unlimited). Their own limit, apart from sign-ins: someone
+        mistyping the key on a phone at home never blocks Home Assistant, and a stale key in a script never blocks
+        signing in."""
         if not given or not s.api_key:
             return False
         who = request.client.host if request.client else "?"
-        if limiter.blocked(who):
+        if key_limiter.blocked(who):
             raise HTTPException(429, "Too many wrong keys. Wait 15 minutes, then try again.")
         if hmac.compare_digest(given.strip().encode(), s.api_key.encode()):
             return True
-        limiter.fail(who)
+        key_limiter.fail(who)
         return False
 
     def require_key(request: Request, x_lifeos_key: str | None = Header(default=None),
@@ -404,8 +407,9 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
 
     def signed_in_adult(lifeos_session: str | None = Cookie(default=None)) -> str:
         """v0.27: for what could take over Life OS (installing an update file, restoring a backup, changing keys,
-        starting a move): a grown-up signed in on a phone, never the household key alone, which Home Assistant
-        keeps and the kitchen display and kids' tablet were signed in with."""
+        starting a move, making phone sign-in codes): a grown-up's signed-in session, never a script or device
+        sending the key in a header or a link (Home Assistant, NFC stickers). It is NOT a second lock against a
+        person: whoever knows the household key can sign in as a grown-up, so the key is the grown-ups' password."""
         person = sessions.read(s.signing_secret, lifeos_session)
         if person and person in people():
             return person
@@ -1453,7 +1457,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
     def api_manual(person: str = Depends(current_person)):
         return {"entries": [{**e, "files": files.for_item(svc, "manual", e["id"])} for e in manual.entries(svc)],
                 "sections": manual.SECTIONS, "trades": manual.trades(svc),
-                "starters": [{"section": a, "title": b} for a, b in manual.STARTERS
+                "starters": [{"section": a, "title": b, "private": manual.looks_private(b)} for a, b in manual.STARTERS
                              if not any(e["title"].lower() == b.lower() for e in manual.entries(svc))]}
 
     @app.post("/api/manual")
@@ -1801,8 +1805,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         brief = {"ok": not problems, "version": __version__}
         # v0.27: the details (whose Google is connected, setup problems, approvals waiting) only for the household
         who = sessions.read(s.signing_secret, lifeos_session)
-        if not ((who and who in people()) or is_local_request(request)
-                or (x_lifeos_key and s.api_key and hmac.compare_digest(x_lifeos_key.encode(), s.api_key.encode()))):
+        if not ((who and who in people()) or is_local_request(request) or _key_matches(request, x_lifeos_key)):
             return brief
         return {**brief, "problems": problems, "ai": agent.active_provider_name(),
                 "home_assistant": svc.ha is not None,
@@ -1939,7 +1942,7 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
     # ---------- v0.19: Christmas, phone access, meters, school kit, garden, fridge, week sheet, contents, documents ----------
     from . import routes19
     routes19.add_routes(app, svc, agent, SimpleNamespace(
-        current_person=current_person, name_of=name_of, need_google=need_google))
+        current_person=current_person, name_of=name_of, need_google=need_google, signed_in_adult=signed_in_adult))
 
     # ---------- v0.20: set-up check, brain dump, letters, email to-dos, tomorrow, freezer, boxes, guests, broken, routines ----------
     from . import routes20

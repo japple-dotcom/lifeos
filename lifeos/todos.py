@@ -543,8 +543,12 @@ def list_todos(svc, include_projects: bool = True) -> list[dict]:
     # urgent things first within "now" (a leak with no date beats a hedge that's due today)
     out.sort(key=lambda x: (order[x["bucket"]], x["priority"] if x["bucket"] == "now" else 0,
                             x["days"] if x["days"] is not None else 99, x["priority"], x["effort_min"]))
-    if failed and len(failed) == len(names):
-        raise failed[-1]  # v0.26.4: no list could be read (an expired Google sign-in): say so, not "Nothing to do"
+    # v0.26.4: no list could be read (an expired Google sign-in, Google down): say so, not "Nothing to do". v0.27:
+    # lists that don't exist in Google Tasks were never read, so they don't count as read
+    from .integrations.google import NoList
+    real = [n for n in names if not isinstance(read.get(n), NoList)]
+    if failed and len(failed) >= len(real):
+        raise failed[-1]
     return out
 
 

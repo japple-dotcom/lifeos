@@ -37,7 +37,7 @@ test("passes requests to Life OS on the computer, marked as coming from Cloudfla
 test("this-computer pages never go through", async () => {
   const MAC = mac(lifeos());
   for (const path of ["/local/key?t=1", "/setup", "/setup/save", "/LOCAL/key", "/%6Cocal/key", "/local%2Fkey",
-    "//local/key", "/%73etup", "/Setup%2Fsave", "/%4C%4F%43%41%4C/key"]) {
+    "//local/key", "/%73etup", "/Setup%2Fsave", "/%4C%4F%43%41%4C/key", "/setup%0a", "/local%0A", "/setup%0a?code=1"]) {
     const res = await worker.fetch(new Request(ORIGIN + path), { MAC });
     assert.equal(res.status, 403, path);
   }
@@ -181,15 +181,37 @@ test("a server that fails is asked /health before the next request, and used aga
   assert.equal(SERVER.seen.filter((r) => new URL(r.url).pathname === "/health").length, 1); // not asked again
 });
 
-test("a fresh front door meeting a server still waiting for the move counts it as off, then uses the Mac", async () => {
+test("a fresh front door meeting a server that isn't Life OS asks the Mac at once (a read) or says offline (a change)", async () => {
   resetServerState({ ready: null, at: 0 });
   const MAC = mac(() => lifeos('{"from":"mac"}'));
   const SERVER = mac(() => waiting());
   const first = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
-  assert.equal(first.status, 503);
+  assert.equal((await first.json()).from, "mac"); // switched back to the Mac, or a move under way: still answered
   const next = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
   assert.equal((await next.json()).from, "mac");
   const later = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
   assert.equal((await later.json()).from, "mac");
   assert.deepEqual(SERVER.seen.map((r) => new URL(r.url).pathname), ["/api/me", "/health"]); // then 15 s on the Mac
+  resetServerState({ ready: null, at: 0 });
+  const add = await worker.fetch(new Request(`${ORIGIN}/api/todos`, { method: "POST", body: '{"text":"milk"}' }),
+    { MAC, SERVER });
+  assert.equal(add.status, 503); // its body was read: the phone keeps it and sends it again
+  assert.equal(add.headers.get("x-lifeos-offline"), "1");
+  assert.equal(MAC.seen.filter((r) => r.method === "POST").length, 0); // never sent twice
+});
+
+test("a stuck server is noticed in the background, and the requests after it are told offline at once", async () => {
+  resetServerState({ ready: true, at: Date.now() - 60_000 }); // last answered a minute ago
+  const later = [];
+  const ctx = { waitUntil: (p) => later.push(p) };
+  const MAC = mac(new Response('{"detail":"moved"}', { status: 410, headers: { "x-lifeos-moved": "1" } }));
+  const SERVER = mac((req) => (new URL(req.url).pathname === "/health"
+    ? Promise.reject(new Error("no answer")) : lifeos('{"from":"server"}')));
+  const res = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER }, ctx);
+  assert.equal((await res.json()).from, "server");
+  assert.equal(later.length, 1);
+  await Promise.all(later);
+  const next = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER }, ctx);
+  assert.equal(next.status, 503);
+  assert.equal(later.length, 1); // no second check while it's known to be down
 });

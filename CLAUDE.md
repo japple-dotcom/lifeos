@@ -102,7 +102,11 @@ lifeos/                 the service
   energy.py             Octopus unit rates (public API, OCTOPUS_TARIFF) -> cheapest window; energy_run records switch
                         listed plugs ON only (run_due every 5 min). Demo uses sample rates.
   profiles.py           Gift memory (records "profile"): likes, sizes, wishlist, given; birthdays; solver prompt text
-  manual.py             Home manual (records "manual"), mirrored to Google Tasks "Home manual" unless private
+  manual.py             Home manual (records "manual"), mirrored to Google Tasks "Home manual" unless private.
+                        v0.27: looks_private() (passwords, PINs, gate/alarm codes, key safes, Wi-Fi) makes an entry
+                        private whatever was ticked; is_private() for old records; tidy_private() (bridge job) takes
+                        those off Google Tasks. The same test keeps home details from the assistant (tools, solver)
+                        and the spreadsheet copy
   voice.py              Speakers via HA: COMMANDS answered + tts.speak (quiet hours), announcements (cron), ask() for
                         Assist free text (VOICE_RULES; agent policies still apply), shopping_item() for Gemini adds,
                         ha_package()/ha_sentences() generated YAML. Key routes /api/voice/command|ask (X-LifeOS-Key)
@@ -246,15 +250,19 @@ lifeos/                 the service
                         read once, held_notifications()/drop_held() for quiet hours
   accounts.py           GoogleAccounts: one client per adult, per-account lock + 60 s read cache. v0.27: one lock per
                         Google service (tasks/calendar/gmail/sheets: a slow Gmail read never holds up Tasks), writes
-                        drop only the cache entries they change (_forget_for), list_tasks_many is cache-aware, a
-                        failed account load is retried at most every 5 min
+                        drop only the cache entries they change (_forget_for), list_tasks_many is cache-aware; a read
+                        that started before forget() (Refresh) is never remembered (_gen); an account that failed to
+                        load because Google was unreachable is retried every 5 min (retry_pending, scheduler job
+                        google_retry: screens check who's connected before asking, so get() alone never would)
   integrations/         google.py, homeassistant.py, notify.py (ntfy), webpush.py (+ FanOut)
                         v0.27 google.py: list_tasks_many = one batch request for many lists (a whole-batch failure
                         tried once more, a failed part on its own); httplib2 timeout 20 s; _again = one retry for
                         reads and patches only, NEVER inserts, sends or deletes; reads never create a list
                         (_list_id(create=True) only for add_task; patch/complete on a missing list raise); events()
-                        pages (maxResults 250) in Europe/London. webpush: every subscription is tried; FanOut.push
-                        returns how many phones were reached (household.delivered())
+                        pages (maxResults 250) in Europe/London. A list that doesn't exist reads as NoList() (an
+                        empty list that wasn't read: list_todos' "every list failed" check ignores those); a failed
+                        list-name look-up isn't repeated for 30 s (one per screen, not one per list). webpush: every
+                        subscription is tried; FanOut.push returns how many phones were reached (household.delivered())
   scheduler.py          Routines from settings.yaml + inbox sweep, renewals, quiet-hours flush, housekeeping/backups
                         (v0.27: misfire grace 5 min + coalesce + one instance per job; AI jobs (loops, inbox sweep,
                         mail, bridge, deliveries, mail to-dos) on their own 3-thread "ai" executor, the rest on 20)
@@ -311,8 +319,12 @@ Joe's Mac, binary in ~/.cloudflared). Deployed from here with the Cloudflare con
 `vpc_service` binding, no assets: when the Mac is off the app's files come from raw.githubusercontent.com/.../main/web).
 Redeploy after changing cloudflare/src/index.js; `node --test cloudflare/test/*.test.mjs`.
 v0.24: the Worker also takes a `SERVER` binding (an always-on server's tunnel) and prefers it once it answers as Life
-OS; routes `/_server/move/pull`, `/_mac/move/bundle|done` carry the move (docs/server.md). Deployed version
-cab6c169-38d8-4c3f-ac80-974bca2a589e (MAC only); the one before the move routes is 27d5d81b-ddf4-47a9-8663-0c8865f52af9.
+OS; routes `/_server/move/pull`, `/_mac/move/bundle|done` carry the move (docs/server.md). v0.27: no /health question in
+front of requests while the server answers as Life OS (a fresh Worker copy tries it first; a failed answer sends GET/HEAD
+on to the Mac, a POST gets "offline", and the next request asks /health first); a background /health check (ctx.waitUntil,
+8 s) after 30 s without an answer; the this-computer lock tests `plainPath()` (decoded as uvicorn decodes). Always deploy
+with BOTH bindings (cloudflare/wrangler.jsonc lists them). Deployed version: ccff38bd-8ae4-4c7b-9401-64a97d23ddff (v0.24
+code, both bindings, 8 Dec 2026); the one before the move routes is 27d5d81b-ddf4-47a9-8663-0c8865f52af9.
 Life OS must never run in two places: a moved Mac stays off duty until someone presses Use this computer again on it.
 Since 8 Dec 2026 Life OS runs on Google Cloud (free e2-micro `lifeos-server`, us-east1-c, project life-os-server; never put
 billing on the Gemini key's project gen-lang-client-0330644020: Gemini then needs prepaid credits)
@@ -353,8 +365,8 @@ behind tunnel `lifeos-server` / VPC service 01a257d0-42cc-7721-a2a5-003c998b3c30
 - v0.27 service worker: precaches the app's files (install fails if any answer is offline, redirected or not ok, so a
   phone never gets half a version), serves them cache-first, other pages cached on first use, never caches a URL with
   a query. The server stamps its CACHE name with the version and a hash of web/ (`_service_worker_text`), so any
-  change to web/ ships. A new version reloads the page by itself only within 10 s of opening and when nothing is
-  being typed; otherwise `#update-banner` offers Reload. `pushsubscriptionchange` re-subscribes; `refreshPush()`
+  change to web/ ships. A new version reloads the page by itself within 10 s of opening, or when the app is brought
+  back, and only when nothing is being typed or open (`quiet()`); otherwise `#update-banner` offers Reload. `pushsubscriptionchange` re-subscribes; `refreshPush()`
   re-sends the subscription once a day.
 
 ## Conventions
@@ -406,9 +418,12 @@ behind tunnel `lifeos-server` / VPC service 01a257d0-42cc-7721-a2a5-003c998b3c30
   instructions. The Wi-Fi password, boxes, freezer and contents never go to the assistant or Google; the display shows
   the Wi-Fi code only during a visit. Claims to shops are Gmail drafts only.
 - "This computer" means `localonly.is_local` (quit, phone access setup, the key page), never the client address
-  alone. v0.27: routes that could take Life OS over (backup restore, update upload, keys, move start) need a signed-in
-  adult's session cookie (`signed_in_adult`), never the household key alone; /health tells strangers only ok and
-  version; no /docs; wrong household keys are rate-limited (LoginLimiter). Documents and the contents list never go to the assistant or Google; document numbers are refused.
+  alone. v0.27: routes that could take Life OS over (backup restore, update upload, keys, move start, phone sign-in
+  codes) need a grown-up's signed-in session (`signed_in_adult`), not a script or sticker sending the key. That is not
+  a second lock against a person: whoever knows the household key can sign in as a grown-up, so it is the grown-ups'
+  password and belongs only on their phones (a separate, weaker key for Home Assistant and NFC stickers is still to
+  do). /health tells strangers only ok and version; no /docs; wrong keys are rate-limited, sign-ins (`limiter`) and
+  keys from scripts and devices (`key_limiter`) separately. Documents and the contents list never go to the assistant or Google; document numbers are refused.
   Meter readings to suppliers are Gmail drafts only. Christmas and garden never buy anything.
 - Offline (v0.21): app.js keeps the last /api/me, today, todos, tasks?... and meals responses in localStorage
   (`lifeos.offline:`) on an adult's phone, shows them with a dated banner when Life OS can't be reached, hides ticks
