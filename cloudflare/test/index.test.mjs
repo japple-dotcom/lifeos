@@ -36,7 +36,8 @@ test("passes requests to Life OS on the computer, marked as coming from Cloudfla
 
 test("this-computer pages never go through", async () => {
   const MAC = mac(lifeos());
-  for (const path of ["/local/key?t=1", "/setup", "/setup/save", "/LOCAL/key"]) {
+  for (const path of ["/local/key?t=1", "/setup", "/setup/save", "/LOCAL/key", "/%6Cocal/key", "/local%2Fkey",
+    "//local/key", "/%73etup", "/Setup%2Fsave", "/%4C%4F%43%41%4C/key"]) {
     const res = await worker.fetch(new Request(ORIGIN + path), { MAC });
     assert.equal(res.status, 403, path);
   }
@@ -148,4 +149,47 @@ test("the move routes go to the right computer, and nothing else does", async ()
   }
   const none = await worker.fetch(new Request(`${ORIGIN}/_server/move/pull`, { method: "POST", body: "{}" }), { MAC });
   assert.equal(none.status, 404); // no server connected yet
+});
+
+// ---------- v0.27: no /health question in front of requests while the server is fine ----------
+test("a fresh front door sends requests straight to the server, without asking /health first", async () => {
+  resetServerState({ ready: null, at: 0 });
+  const MAC = mac(() => lifeos('{"from":"mac"}'));
+  const SERVER = mac(() => lifeos('{"from":"server"}'));
+  for (const path of ["/api/me", "/api/today", "/app/app.js"]) {
+    const res = await worker.fetch(new Request(ORIGIN + path), { MAC, SERVER });
+    assert.equal(res.status, 200, path);
+  }
+  assert.deepEqual(SERVER.seen.map((r) => new URL(r.url).pathname), ["/api/me", "/api/today", "/app/app.js"]);
+  assert.equal(MAC.seen.length, 0);
+});
+
+test("a server that fails is asked /health before the next request, and used again once it's back", async () => {
+  resetServerState({ ready: true, at: Date.now() - 3600_000 }); // fine an hour ago: no need to ask again
+  let down = true;
+  const MAC = mac(() => new Response('{"detail":"moved"}', { status: 410, headers: { "x-lifeos-moved": "1" } }));
+  const SERVER = mac(() => { if (down) throw new Error("tunnel down"); return lifeos('{"from":"server"}'); });
+  const off = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
+  assert.equal(off.status, 503);
+  assert.equal(off.headers.get("x-lifeos-offline"), "1");
+  down = false;
+  const back = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
+  assert.equal((await back.json()).from, "server");
+  assert.deepEqual(SERVER.seen.map((r) => new URL(r.url).pathname), ["/api/me", "/health", "/api/me"]);
+  const again = await worker.fetch(new Request(`${ORIGIN}/api/todos`), { MAC, SERVER });
+  assert.equal(again.status, 200);
+  assert.equal(SERVER.seen.filter((r) => new URL(r.url).pathname === "/health").length, 1); // not asked again
+});
+
+test("a fresh front door meeting a server still waiting for the move counts it as off, then uses the Mac", async () => {
+  resetServerState({ ready: null, at: 0 });
+  const MAC = mac(() => lifeos('{"from":"mac"}'));
+  const SERVER = mac(() => waiting());
+  const first = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
+  assert.equal(first.status, 503);
+  const next = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
+  assert.equal((await next.json()).from, "mac");
+  const later = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER });
+  assert.equal((await later.json()).from, "mac");
+  assert.deepEqual(SERVER.seen.map((r) => new URL(r.url).pathname), ["/api/me", "/health"]); // then 15 s on the Mac
 });

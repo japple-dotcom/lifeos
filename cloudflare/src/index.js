@@ -19,6 +19,12 @@ const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=
 // Pages that only ever open on the computer itself (Life OS checks this too; this is a second lock)
 const THIS_COMPUTER_ONLY = [/^\/local(\/|$)/i, /^\/setup(\/|$)/i];
 
+// The path as Life OS will see it (v0.27): its web server decodes %xx once, so "/%6Cocal/key" and "/local%2Fkey" are
+// "/local/key" there. Decoded byte by byte like Python's unquote, so a malformed one never throws.
+export function plainPath(pathname) {
+  return pathname.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))).replace(/\/{2,}/g, "/");
+}
+
 // Headers a phone (or anyone) could send to pretend to be something else: always replaced here
 const SPOOFABLE = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded",
   "x-lifeos-via", "host"];
@@ -32,16 +38,21 @@ export const COMPUTER_OFF = "Can't reach Life OS: its computer is off, asleep or
 //   /_mac/move/bundle|done -> the Mac's /api/move/*, which the server calls with the move code
 // Nothing ever goes to both: once the server is running the Mac is off duty and answers "moved" (X-LifeOS-Moved),
 // which counts as "computer off" here.
-let serverState = { ready: false, at: 0 };
-const READY_FOR_MS = 30000;
+//
+// v0.27: no /health question in front of requests any more while the server is fine. A fresh copy of this front
+// door (Cloudflare starts them often for a quiet household) and one whose last answer from the server was Life OS
+// send requests straight there, and the answer itself says whether it's Life OS. After a failure the next request
+// asks /health first, and a server that isn't ready is asked again only every 15 s.
+let serverState = { ready: null, at: 0 }; // ready: true, false, or null (this copy hasn't heard from it yet)
 const NOT_READY_FOR_MS = 15000;
 
-export function resetServerState() { serverState = { ready: false, at: 0 }; }
+// After a failure or a move: ask /health before the next request. Tests pass a state of their own.
+export function resetServerState(state = { ready: false, at: 0 }) { serverState = state; }
 
 async function serverReady(env) {
   if (!env.SERVER) return false;
-  const age = Date.now() - serverState.at;
-  if (age < (serverState.ready ? READY_FOR_MS : NOT_READY_FOR_MS)) return serverState.ready;
+  if (serverState.ready !== false) return true;
+  if (Date.now() - serverState.at < NOT_READY_FOR_MS) return false;
   let ready = false;
   try {
     const ask = env.SERVER.fetch(new Request(`${LIFEOS}/health`, { headers: { "x-lifeos-via": "cloudflare" } }));
@@ -60,7 +71,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/" || url.pathname === "/app") return Response.redirect(`${url.origin}/app/${url.search}`, 302);
-    if (THIS_COMPUTER_ONLY.some((r) => r.test(url.pathname))) {
+    if (THIS_COMPUTER_ONLY.some((r) => r.test(plainPath(url.pathname)))) {
       return new Response("That page only opens on the computer Life OS runs on.", {
         status: 403, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
@@ -98,11 +109,14 @@ export default {
       return computerOff(request, env, url);
     }
     // Life OS marks its own answers (X-LifeOS). A server error without that mark came from the tunnel: Life OS
-    // isn't running, or the computer can't be reached. A computer Life OS has moved away from counts as off too.
-    if ((res.status >= 500 && !res.headers.get("x-lifeos")) || res.headers.get("x-lifeos-moved")) {
+    // isn't running, or the computer can't be reached. A computer Life OS has moved away from counts as off too, and
+    // so does a server still waiting for the move (it's never Life OS).
+    if ((res.status >= 500 && !res.headers.get("x-lifeos")) || res.headers.get("x-lifeos-moved") ||
+        res.headers.get("x-lifeos-waiting")) {
       if (onServer) resetServerState();
       return computerOff(request, env, url);
     }
+    if (onServer && serverState.ready !== true) serverState = { ready: true, at: Date.now() };
     return fromComputer(res, url);
   },
 };
