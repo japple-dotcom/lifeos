@@ -14,7 +14,7 @@ import re
 import threading
 import time
 from concurrent.futures import TimeoutError as AITimeout
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from .household import add_months, today_local
 from .providers import ToolDone
@@ -505,6 +505,10 @@ def list_todos(svc, include_projects: bool = True) -> list[dict]:
     # v0.27: requests and solutions read once for the whole list (each to-do used to re-read every request ever made)
     open_ids = [t["id"] for tasks in read.values() if not isinstance(tasks, Exception) for t in tasks]
     solutions = svc.store.solutions(owner, open_ids)
+    stale = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat(timespec="seconds")
+    for sol in solutions.values():  # v0.27: still "working" after 10 minutes means it never will be
+        if sol.get("status") == "working" and (sol.get("updated_at") or "") < stale:
+            sol.update(status="error", error="That took too long. Ask again.")
     by_task: dict[str, list[dict]] = {}
     for r in svc.store.open_requests():
         by_task.setdefault(r["task_id"], []).append(r)
@@ -818,14 +822,9 @@ def after_done(svc, list_name: str, task_id: str, meta: dict, current: dict | No
     from . import trades
     owner = svc.google.owner
     g = _account(svc)
-    svc.store.mark_task_done(owner, task_id)
-    trades.close_for_task(svc, task_id)
-    title = (current or {}).get("title") or meta.get("original") or ""
-    if title:  # remembered, so Life OS learns how often jobs like this come round
-        from . import activity
-        activity.record_done(svc, title, meta.get("category") or list_name, by or "",
-                             "google_tasks" if by == "Google Tasks" else "app", ref=f"task:{task_id}")
     result = {"ok": True}
+    # v0.27: a repeating job's next one is added before this one is marked done, so if Google fails here the tick
+    # is seen again on the next check and the next one is still made (marked first, it was lost for good)
     rec = meta.get("recurrence") or ""
     if rec and current:
         today = today_local(svc.settings)
@@ -837,6 +836,13 @@ def after_done(svc, list_name: str, task_id: str, meta: dict, current: dict | No
             if not new.get("duplicate"):
                 svc.store.set_task_meta(owner, new["id"], **{k: meta[k] for k in svc.store.META_FIELDS if k in meta})
             result["next_due"] = nd.isoformat()
+    svc.store.mark_task_done(owner, task_id)
+    trades.close_for_task(svc, task_id)
+    title = (current or {}).get("title") or meta.get("original") or ""
+    if title:  # remembered, so Life OS learns how often jobs like this come round
+        from . import activity
+        activity.record_done(svc, title, meta.get("category") or list_name, by or "",
+                             "google_tasks" if by == "Google Tasks" else "app", ref=f"task:{task_id}")
     if meta.get("project_id"):
         result["project"] = project_summary(svc, svc.store.get_project(meta["project_id"]))
     return result

@@ -264,7 +264,7 @@ def test_google_connect_flow(svc, tmp_path, monkeypatch):
             FakeFlow.last_kw = kw
             return f"https://accounts.google.com/o/oauth2/auth?state={self.state}", self.state
 
-        def fetch_token(self, code):
+        def fetch_token(self, code, timeout=None):
             FakeFlow.fetched = (code, self.code_verifier)
 
     monkeypatch.setattr(oauth, "_flow", lambda settings, scopes, state=None: FakeFlow(scopes, state))

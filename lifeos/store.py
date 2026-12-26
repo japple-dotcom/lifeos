@@ -453,8 +453,15 @@ class Store:
         self._exec("DELETE FROM event_log WHERE at < ?", (cutoff,))
         self._exec("DELETE FROM conversation WHERE at < ?", (cutoff,))
         self._exec("DELETE FROM briefs WHERE at < ?", (cutoff,))
-        self._exec("DELETE FROM meals WHERE day < ?", (cutoff[:10],))
+        # v0.27: dinners (and how they were rated) are kept for 400 days: suggestions learn from the last year
+        meals_cutoff = (datetime.now(timezone.utc) - timedelta(days=max(days, 400))).date().isoformat()
+        self._exec("DELETE FROM meals WHERE day < ?", (meals_cutoff,))
         self._exec("DELETE FROM pending_actions WHERE status != 'pending' AND created_at < ?", (cutoff,))
+        # v0.27: one-day reminders' "done" marks (bins_reminded:<day>, tomorrow_sent:<day>...) and old seen emails
+        # aren't needed after a month; they used to pile up for ever
+        month = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat(timespec="seconds")
+        self._exec("DELETE FROM sync_state WHERE key GLOB '*:[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' "
+                   "AND updated_at < ?", (month,))
 
     # chores and pocket money
     def log_chore(self, chore: str, who: str | None = None, value: float = 0) -> int:
@@ -567,6 +574,14 @@ class Store:
     # notifications held during quiet hours
     def hold_notification(self, title: str, message: str) -> None:
         self._exec("INSERT INTO held_notifications (title, message, at) VALUES (?,?,?)", (title, message[:2000], _now()))
+
+    def held_notifications(self) -> list[dict]:
+        return [dict(r) for r in self._exec("SELECT id, title, message, at FROM held_notifications ORDER BY id").fetchall()]
+
+    def drop_held(self, ids: list[int]) -> None:
+        with self._lock:
+            self._db.executemany("DELETE FROM held_notifications WHERE id=?", [(i,) for i in ids])
+            self._db.commit()
 
     def take_held_notifications(self) -> list[dict]:
         with self._lock:
@@ -731,6 +746,12 @@ class Store:
         self._exec("INSERT INTO solutions (person, task_id, status, data, updated_at) VALUES (?,?,?,?,?) "
                    "ON CONFLICT(person, task_id) DO UPDATE SET status=excluded.status, data=excluded.data, "
                    "updated_at=excluded.updated_at", (person, task_id, status, json.dumps(data or {}), _now()))
+
+    def interrupt_working_solutions(self) -> int:
+        """v0.27: at start-up, options that were being worked out when Life OS stopped can't finish: say so (the
+        phone used to show "Working out options…" and ask again every 4 seconds for ever)."""
+        return self._exec("UPDATE solutions SET status='error', data=?, updated_at=? WHERE status='working'",
+                          (json.dumps({"error": "Life OS restarted while working this out. Ask again."}), _now())).rowcount
 
     def solutions(self, person: str, task_ids=None) -> dict[str, dict]:
         """task_ids (v0.27): only these to-dos' solutions are unpacked (old ones pile up and are large)."""

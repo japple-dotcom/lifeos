@@ -51,6 +51,39 @@ def bring_in(svc, agent, person: str, limit: int = 60) -> list[str]:
     return sweep_voice(svc, None, limit=limit, only=person, force=True)
 
 
+def _remove_from_my_tasks(svc, g, person: str, task_id: str) -> None:
+    """Takes a picked-up to-do out of the person's own list; if Google fails, it's tried again on the next sweep."""
+    key = f"bridge_undeleted:{person}"
+    try:
+        g.delete_task(DEFAULT_LIST, task_id)
+        return
+    except Exception as e:  # noqa: BLE001
+        log.warning("could not take a picked-up to-do out of %s's list: %s", person, e)
+    try:
+        left = json.loads(svc.store.get_state(key) or "[]")
+    except ValueError:
+        left = []
+    svc.store.set_state(key, json.dumps((left + [task_id])[-50:]))
+
+
+def _retry_removals(svc, g, person: str) -> None:
+    key = f"bridge_undeleted:{person}"
+    try:
+        left = json.loads(svc.store.get_state(key) or "[]")
+    except ValueError:
+        left = []
+    if not left:
+        return
+    keep = []
+    for tid in left:
+        try:
+            g.delete_task(DEFAULT_LIST, tid)
+        except Exception as e:  # noqa: BLE001
+            if getattr(getattr(e, "resp", None), "status", None) != 404:  # gone already: nothing left to do
+                keep.append(tid)
+    svc.store.set_state(key, json.dumps(keep))
+
+
 def sweep_voice(svc, agent, limit: int = 10, only: str | None = None, force: bool = False) -> list[str]:
     """New undated to-dos in each person's main Google Tasks list: sort, file, prepare the next step."""
     cfg = _cfg(svc)
@@ -63,6 +96,7 @@ def sweep_voice(svc, agent, limit: int = 10, only: str | None = None, force: boo
         if person not in svc.google.people:
             continue
         g = svc.google.get(person)
+        _retry_removals(svc, g, person)
         try:
             items = [t for t in g.list_tasks(DEFAULT_LIST) if t.get("status") != "completed"]
         except Exception as e:
@@ -83,22 +117,22 @@ def sweep_voice(svc, agent, limit: int = 10, only: str | None = None, force: boo
             if item:  # "buy loo roll", "we're out of milk": that's shopping, not a job
                 try:
                     svc.google.get().add_task("Shopping", item)
-                    g.delete_task(DEFAULT_LIST, t["id"])
                 except Exception as e:
                     log.warning("could not move '%s' to Shopping: %s", t["title"], e)
                     continue
-                svc.store.mark_seen(person, [t["id"]])
+                svc.store.mark_seen(person, [t["id"]])  # v0.27: added, so never added twice
+                _remove_from_my_tasks(svc, g, person, t["id"])
                 filed.append(f"{item} -> Shopping")
                 if svc.notifier and not force:  # bringing a whole list in: one toast, not a notification each
                     svc.notifier.push(f"Added to Shopping: {item}", title="Added from Gemini", priority=2)
                 continue
             try:
                 r = todos.add_todo(svc, agent, text, added_by=person)
-                g.delete_task(DEFAULT_LIST, t["id"])
             except Exception as e:  # tried again next sweep
                 log.warning("could not pick up '%s': %s", t["title"], e)
                 continue
-            svc.store.mark_seen(person, [t["id"]])
+            svc.store.mark_seen(person, [t["id"]])  # v0.27: filed, so never filed (or announced) twice
+            _remove_from_my_tasks(svc, g, person, t["id"])
             filed.append(f"{r['title']} -> {r['list']}")
             if svc.notifier and not force:
                 nxt = r.get("next_action") or ""
@@ -117,6 +151,15 @@ def sync_ticks(svc, now: datetime | None = None) -> list[str]:
     from . import todos, trades
     now = now or _utc_now()
     since = svc.store.get_state("ticks_since") or (now - timedelta(days=3)).isoformat()
+    next_since = (now - timedelta(minutes=2)).isoformat()  # a little overlap, so nothing slips between two checks
+
+    # v0.27: each list keeps its own "checked up to", so one list Google won't read doesn't hold the others back
+    # (the window used to grow for every list while one kept failing)
+    def since_for(key: str) -> str:
+        return svc.store.get_state(f"ticks_since:{key}") or since
+
+    def checked(key: str) -> None:
+        svc.store.set_state(f"ticks_since:{key}", next_since)
     owner = svc.google.owner
     did, ok = [], True
     by_list: dict[str, list[dict]] = {}
@@ -125,7 +168,7 @@ def sync_ticks(svc, now: datetime | None = None) -> list[str]:
     g = svc.google.get()
     for list_name, metas in by_list.items():
         try:
-            changed = {t["id"]: t for t in g.list_changed(list_name, since)}
+            changed = {t["id"]: t for t in g.list_changed(list_name, since_for(list_name))}
         except Exception as e:
             log.warning("could not check '%s' for ticks: %s", list_name, e)
             ok = False
@@ -142,12 +185,14 @@ def sync_ticks(svc, now: datetime | None = None) -> list[str]:
                 todos.after_done(svc, list_name, m["task_id"], m, t, by="Google Tasks")
                 svc.store.log_event("todo_done", f"{list_name}/{m['task_id']} in Google Tasks")
                 did.append(f"ticked:{t['title']}")
+        checked(list_name)
     # Shopping ticked off in Gemini or the Google Tasks app: remembered as bought, for predictions
     try:
         from . import activity
-        for t in g.list_changed("Shopping", since):
+        for t in g.list_changed("Shopping", since_for("bought:Shopping")):
             if t.get("status") == "completed" and not t.get("deleted") and t.get("title"):
                 activity.record_bought(svc, t["title"], "", "google_tasks", ref=f"task:{t['id']}")
+        checked("bought:Shopping")
     except Exception as e:
         log.debug("shopping list changes unreadable: %s", e)
     # Ticks on Life OS's own Waiting on copies, in whichever account holds them
@@ -159,7 +204,7 @@ def sync_ticks(svc, now: datetime | None = None) -> list[str]:
         if person not in svc.google.people:
             continue
         try:
-            changed = svc.google.get(person).list_changed(WAITING_LIST, since)
+            changed = svc.google.get(person).list_changed(WAITING_LIST, since_for(f"{person}:{WAITING_LIST}"))
         except Exception as e:
             log.warning("could not check Waiting on for %s: %s", person, e)
             ok = False
@@ -168,8 +213,9 @@ def sync_ticks(svc, now: datetime | None = None) -> list[str]:
             r = by_id.get(t["id"])
             if r and (t.get("deleted") or t.get("status") == "completed"):
                 did.append(_act_on_tick(svc, r, deleted=bool(t.get("deleted"))))
-    if ok:  # a little overlap, so nothing slips between two checks
-        svc.store.set_state("ticks_since", (now - timedelta(minutes=2)).isoformat())
+        checked(f"{person}:{WAITING_LIST}")
+    if ok:  # every list checked: the shared mark (the starting point for lists seen for the first time) moves on
+        svc.store.set_state("ticks_since", next_since)
     return did
 
 

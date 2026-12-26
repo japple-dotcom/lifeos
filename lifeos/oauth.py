@@ -48,7 +48,7 @@ def finish(settings, accounts, state: str, code: str) -> str:
         raise ValueError("This sign-in link has expired. Please try connecting again.")
     flow = _flow(settings, pending["scopes"], state)
     flow.code_verifier = pending["verifier"]
-    flow.fetch_token(code=code)
+    flow.fetch_token(code=code, timeout=20)  # v0.27: never waits for ever on Google
     path = accounts.token_path(pending["person"])
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(flow.credentials.to_json())

@@ -331,7 +331,7 @@ def _work_start(svc, person: str, day: date) -> str | None:
     return b[0] if b else None
 
 
-def _work_day(svc, person: str, day: date) -> tuple[str, str] | None:
+def _work_day(svc, person: str, day: date, check_leave: bool = True) -> tuple[str, str] | None:
     """(first start, last finish) of the person's work that day, or None if they're not working."""
     from . import workhours
     w = workhours.cfg(svc).get(person)
@@ -346,7 +346,7 @@ def _work_day(svc, person: str, day: date) -> tuple[str, str] | None:
                 return None
         except Exception as e:  # noqa: BLE001 - no list to hand: assume a working day
             log.warning("radio bank holidays: %s", e)
-    if svc.google and day == _today(svc):
+    if check_leave and svc.google and day == _today(svc):
         try:
             for e in svc.google.get(person).events(days=1):
                 start = str(e.get("start", ""))
@@ -371,11 +371,12 @@ def length_for(show: dict, day: date) -> int:
     return int(show.get("length") or 45)
 
 
-def start_time(svc, show: dict, day: date) -> datetime | None:
-    """When this show starts on that day, or None if it doesn't run that day."""
+def start_time(svc, show: dict, day: date, check_leave: bool = True) -> datetime | None:
+    """When this show starts on that day, or None if it doesn't run that day. check_leave=False skips looking in the
+    calendar for a day off (v0.27: the every-minute check only looks once the start time is near)."""
     tz = _tz(svc)
     if show.get("mode") in ("work", "work_end"):
-        w = _work_day(svc, show.get("person", ""), day)
+        w = _work_day(svc, show.get("person", ""), day, check_leave)
         if not w:
             return None
         if show["mode"] == "work_end":
@@ -1259,7 +1260,9 @@ def auto_tick(svc, now: datetime | None = None) -> list[str]:
         if not show.get("auto") or show.get("start_on") == "car":
             continue
         try:
-            at = start_time(svc, show, now.date())
+            at = start_time(svc, show, now.date(), check_leave=False)
+            if at and at <= now < at + timedelta(minutes=AUTO_WINDOW):
+                at = start_time(svc, show, now.date())  # near its time: now check the calendar for a day off
         except Exception as e:  # noqa: BLE001
             log.warning("radio start time %s: %s", show.get("id"), e)
             continue

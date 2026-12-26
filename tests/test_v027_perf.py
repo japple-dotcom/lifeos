@@ -302,3 +302,31 @@ def test_today_reads_lists_in_one_batch_while_the_calendars_are_read(svc):
     starts = {what[0]: at for who, what, at in log if who == "me"}
     assert abs(starts["batch"] - starts["events"]) < 0.15  # side by side, not one after the other
     assert took < 0.9, took
+
+
+def test_one_list_google_wont_read_doesnt_hold_the_others_back(svc):
+    from datetime import datetime, timezone
+
+    from lifeos import bridge
+    household_svc(svc)
+    g = svc.google.get()
+    ok = g.add_task("Home maintenance", "Bleed radiators")
+    bad = g.add_task("Garden", "Mow")
+    svc.store.set_task_meta("me", ok["id"], list_name="Home maintenance")
+    svc.store.set_task_meta("me", bad["id"], list_name="Garden")
+    asked = {}
+    real = g.list_changed
+
+    def list_changed(name, since):
+        asked.setdefault(name, []).append(since)
+        if name == "Garden":
+            raise RuntimeError("Google said no")
+        return real(name, since)
+    g.list_changed = list_changed
+    t1 = datetime(2027, 1, 5, 9, 0, tzinfo=timezone.utc)
+    t2 = datetime(2027, 1, 5, 9, 5, tzinfo=timezone.utc)
+    bridge.sync_ticks(svc, now=t1)
+    bridge.sync_ticks(svc, now=t2)
+    assert asked["Home maintenance"][1] > asked["Home maintenance"][0]  # moved on
+    from datetime import timedelta
+    assert datetime.fromisoformat(asked["Garden"][1]) <= t2 - timedelta(days=2)  # still looking well back

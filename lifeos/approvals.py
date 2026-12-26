@@ -56,6 +56,15 @@ def describe(svc: Services, tool: str, args: dict) -> tuple[str, int]:
     return summary, DEFAULT_TTL_MIN
 
 
+def _tell(svc: Services, message: str, **kw) -> None:
+    """v0.27: a notification that can't go out never stops the request being saved (it's on Today either way)."""
+    try:
+        svc.notifier.push(message, **kw)
+    except Exception as e:  # noqa: BLE001
+        import logging
+        logging.getLogger("lifeos.approvals").warning("couldn't send the approval request: %s", e)
+
+
 def request_approval(svc: Services, tool: str, args: dict, reason: str = "") -> str:
     description, ttl = describe(svc, tool, args)
     if reason and reason not in description:
@@ -64,7 +73,7 @@ def request_approval(svc: Services, tool: str, args: dict, reason: str = "") -> 
     s = svc.settings
     base = f"{s.public_url}/approvals/{pid}"
     if svc.notifier:
-        svc.notifier.push(
+        _tell(svc,
             description,
             title="Needs your OK",
             priority=4,

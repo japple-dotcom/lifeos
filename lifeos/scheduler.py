@@ -66,16 +66,39 @@ def tell_loop_failed(agent, name: str, e: Exception) -> None:
     svc.notifier.push(f"{title} didn't run: {msg}", title="Life OS", priority=4)
 
 
+AI_JOBS = {"deliveries_read", "mail_todos"}  # v0.27: the other jobs that wait on the assistant
+
+
+def _watch(sched, svc) -> None:
+    """v0.27: a job that was skipped (started too late) or failed is written down, so Check everything can say so
+    (they only went to the log before)."""
+    from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_MISSED
+
+    def note(event):
+        try:
+            kind = "job_missed" if event.code == EVENT_JOB_MISSED else "job_error"
+            detail = event.job_id + (f": {event.exception}" if getattr(event, "exception", None) else "")
+            svc.store.log_event(kind, detail[:300])
+        except Exception:  # noqa: BLE001 - noting it must never fail the scheduler
+            pass
+    sched.add_listener(note, EVENT_JOB_MISSED | EVENT_JOB_ERROR)
+
+
 def start_scheduler(agent) -> BackgroundScheduler:
     s = agent.svc.settings
     # v0.27: a job that starts a little late (a busy moment on a small server) still runs instead of being skipped
     # (APScheduler's own default allows 1 second); runs that pile up are merged into one.
+    # v0.27: jobs that wait on the assistant (which can take a minute on the free Gemini allowance) have their own
+    # three workers, so they never hold up the quick ones (bins, reminders, backups) that share the other twenty.
+    from apscheduler.executors.pool import ThreadPoolExecutor as Workers
     sched = BackgroundScheduler(timezone=s.tz, job_defaults={"misfire_grace_time": 300, "coalesce": True,
-                                                            "max_instances": 1})
+                                                            "max_instances": 1},
+                                executors={"default": Workers(20), "ai": Workers(3)})
+    _watch(sched, agent.svc)
     for name, loop in s.loops.items():
         sched.add_job(run_loop, CronTrigger.from_crontab(loop["cron"], timezone=s.tz),
                       args=[agent, name, loop], id=name, max_instances=1, coalesce=True,
-                      misfire_grace_time=3600)
+                      misfire_grace_time=3600, executor="ai")
         log.info("scheduled %s at '%s'", name, loop["cron"])
     # Renewal reminders every morning at 07:05 (rules, no AI cost).
     sched.add_job(renewals_job, CronTrigger(hour=7, minute=5, timezone=s.tz), args=[agent.svc],
@@ -86,10 +109,10 @@ def start_scheduler(agent) -> BackgroundScheduler:
                       max_instances=1, coalesce=True)
     # Sort anything typed straight into a Google Tasks "Inbox" list.
     sched.add_job(inbox_job, CronTrigger(minute="*/15", timezone=s.tz), args=[agent], id="inbox_sweep",
-                  max_instances=1, coalesce=True)
+                  max_instances=1, coalesce=True, executor="ai")
     # Receipts and school emails: read every two hours in the day (only matching emails, each once).
     sched.add_job(mail_job, CronTrigger(minute=40, hour="7-21/2", timezone=s.tz), args=[agent],
-                  id="mail_reader", max_instances=1, coalesce=True)
+                  id="mail_reader", max_instances=1, coalesce=True, executor="ai")
     # Every morning: needs Life OS sees coming move onto the lists (very likely ones) or get a reminder (likely ones).
     sched.add_job(predictions_job, CronTrigger(hour=7, minute=20, timezone=s.tz), args=[agent.svc],
                   id="predictions", max_instances=1, coalesce=True)
@@ -98,7 +121,7 @@ def start_scheduler(agent) -> BackgroundScheduler:
                   id="stalled_jobs", max_instances=1, coalesce=True)
     # Gemini and the Google apps: pick up to-dos Gemini added, notice emails sent from Gmail drafts, act on ticks.
     sched.add_job(bridge_job, CronTrigger(minute="*/5", timezone=s.tz), args=[agent], id="gemini_bridge",
-                  max_instances=1, coalesce=True)
+                  max_instances=1, coalesce=True, executor="ai")
     # Watch for replies from tradespeople, and chase silence (every 30 minutes, 7am to 10pm).
     sched.add_job(requests_job, CronTrigger(minute="5,35", hour="7-22", timezone=s.tz), args=[agent.svc],
                   id="trade_requests", max_instances=1, coalesce=True)
@@ -169,7 +192,8 @@ def start_scheduler(agent) -> BackgroundScheduler:
             # v0.22: the radio (songs counted every 5 seconds while a show is on; shows that start by themselves)
             ("radio", _safe("radio", lambda: radio.tick_all(v)), IntervalTrigger(seconds=5)),
             ("radio_auto", _safe("radio shows", lambda: radio.auto_tick(v)), CronTrigger(minute="*", timezone=s.tz))):
-        sched.add_job(fn, trig, id=job_id, max_instances=1, coalesce=True)
+        sched.add_job(fn, trig, id=job_id, max_instances=1, coalesce=True,
+                      executor="ai" if job_id in AI_JOBS else "default")
     # Spoken announcements on a Google speaker (voice.announce in settings.yaml), e.g. the brief at 07:15 on weekdays.
     from . import voice
     for i, item in enumerate(voice.announcements(v)):

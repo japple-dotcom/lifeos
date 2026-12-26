@@ -387,7 +387,9 @@ def test_v015_endpoints_answer(svc, monkeypatch):
     assert c.post("/api/money/subscription/add", json={"service": "Netflix", "amount": 12.99}).json()["service"] == "Netflix"
     m = c.get("/api/money").json()
     assert m["subscriptions"]["per_month"] == 12.99 and m["spending"]["total"] == 0
-    r = c.post("/api/childcare/closed", json={"text": "Christmas holidays 21 December 2026 - 1 January 2027"})
+    # v0.27: dates from today (a fixed Christmas stopped counting as "coming up" after 1 January 2027)
+    start, end = date.today() + timedelta(days=5), date.today() + timedelta(days=12)
+    r = c.post("/api/childcare/closed", json={"text": f"Christmas holidays {start.day} {start:%B %Y} - {end.day} {end:%B %Y}"})
     assert r.status_code == 200 and c.get("/api/childcare").json()["closed"][0]["name"] == "Christmas holidays"
     assert c.post("/api/childcare/closed", json={"text": "nothing here"}).status_code == 400
     assert c.get("/api/energy").json() == {"connected": False, "appliances": []}

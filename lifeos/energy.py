@@ -164,10 +164,18 @@ def run_due(svc, now: datetime | None = None) -> list[str]:
     now = now or datetime.now(timezone.utc)
     did = []
     for r in svc.store.records("energy_run"):
-        if r.get("status") != "pending" or datetime.fromisoformat(r["start"]) > now:
+        try:  # v0.27: a start time without a time zone (typed by hand) is UK time; one bad record never stops the rest
+            start = datetime.fromisoformat(r["start"])
+            if start.tzinfo is None:
+                from zoneinfo import ZoneInfo
+                start = start.replace(tzinfo=ZoneInfo(svc.settings.tz))
+        except (KeyError, TypeError, ValueError) as e:
+            log.warning("energy run %s has no usable start: %s", r.get("id"), e)
+            continue
+        if r.get("status") != "pending" or start > now:
             continue
         rec = {k: v for k, v in r.items() if k not in ("id", "at", "updated_at")}
-        late = now - datetime.fromisoformat(r["start"]) > timedelta(hours=1)
+        late = now - start > timedelta(hours=1)
         if late or not svc.ha:
             rec["status"] = "missed"
         else:

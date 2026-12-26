@@ -50,7 +50,9 @@ def check_renewals(svc, today: date | None = None) -> list[str]:
                 if svc.google:
                     svc.google.get().add_task(RENEWALS_LIST, title, notes.strip(), task_due)
             except Exception as e:
-                log.warning("renewal task for %s failed: %s", r["name"], e)
+                # v0.27: not marked as reminded, so tomorrow's check tries again (it used to be lost)
+                log.warning("renewal task for %s failed, trying again tomorrow: %s", r["name"], e)
+                continue
             if svc.notifier:
                 try:
                     svc.notifier.push(f"{r['name']} is due on {uk_date(r['due_date'])}. "
@@ -256,25 +258,45 @@ class QuietHours:
     def __init__(self, inner, svc):
         self.inner, self.svc = inner, svc
 
-    def push(self, message: str, title: str = "Life OS", priority: int = 3, actions=None, tags=None) -> None:
-        if priority < 5 and not actions and in_quiet_hours(self.svc.settings):
+    def push(self, message: str, title: str = "Life OS", priority: int = 3, actions=None, tags=None) -> int:
+        """Returns how many phones it reached (held for the morning counts as 1)."""
+        # v0.27: only an Approve/Reject request (or priority 5) wakes anyone; a notification that merely links to the
+        # app ("view") waits for the morning like any other
+        asks = any(a.get("action", "http") == "http" for a in (actions or []))
+        if priority < 5 and not asks and in_quiet_hours(self.svc.settings):
             self.svc.store.hold_notification(title, message)
-            return
-        self.inner.push(message, title=title, priority=priority, actions=actions, tags=tags)
+            return 1
+        n = self.inner.push(message, title=title, priority=priority, actions=actions, tags=tags)
+        return n if isinstance(n, int) else 1
 
     def flush(self) -> int:
-        """Send anything held overnight as one notification. Call when quiet hours end."""
+        """Send anything held overnight as one notification. Call when quiet hours end. v0.27: the held ones are only
+        let go once the morning message has reached a phone (a failed send used to lose them all)."""
         if in_quiet_hours(self.svc.settings):
             return 0
-        held = self.svc.store.take_held_notifications()
+        held = self.svc.store.held_notifications()
         if not held:
             return 0
         lines = [f"• {h['title']}: {h['message'].splitlines()[0][:160]}" for h in held]
-        self.inner.push("\n".join(lines[:12]), title=f"Overnight ({len(held)})")
+        n = self.inner.push("\n".join(lines[:12]), title=f"Overnight ({len(held)})")
+        if not delivered(self.svc, n):
+            return 0  # nobody reached: kept for the next try (every 10 minutes)
+        self.svc.store.drop_held([h["id"] for h in held])
         return len(held)
 
     def __bool__(self) -> bool:
         return bool(self.inner)
+
+
+def delivered(svc, reached) -> bool:
+    """v0.27: did a notification get somewhere? push() gives how many phones it reached; 0 only counts as a failure
+    when phones are signed up (with none at all there's nobody to try again for)."""
+    if not isinstance(reached, int) or reached > 0:
+        return True
+    try:
+        return not svc.store.subscriptions(None)
+    except Exception:  # noqa: BLE001
+        return True
 
 
 # ---------- dinners that learn (v0.15) ----------

@@ -263,12 +263,17 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
 
     from . import move
     off_duty = bool(move.moved(svc))  # v0.24: Life OS has moved to another computer; this one runs nothing
+    try:
+        svc.store.interrupt_working_solutions()  # v0.27: nothing is still being worked out after a restart
+    except Exception as e:  # noqa: BLE001
+        log.warning("couldn't tidy unfinished options: %s", e)
     if off_duty:
         log.warning("Life OS has moved to %s: this computer is off duty (no background jobs)", move.moved(svc).get("to"))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        sched = start_scheduler(agent) if run_scheduler and s.loops and not off_duty else None
+        # v0.27: started even with no assistant routines set (bins, reminders and backups need it too)
+        sched = start_scheduler(agent) if run_scheduler and not off_duty else None
         yield
         if sched:
             sched.shutdown(wait=False)

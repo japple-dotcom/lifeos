@@ -151,13 +151,16 @@ def evening(svc, now: datetime | None = None) -> str:
     key = f"tomorrow_sent:{now.date().isoformat()}"
     if svc.store.get_state(key, ""):
         return ""
-    svc.store.set_state(key, "1")
     msg = build(svc, now.date())
     if not msg["parts"]:
+        svc.store.set_state(key, "1")  # nothing for tomorrow: done for today
         return ""
     text = msg["text"]
-    if svc.notifier:
-        svc.notifier.push(text, title=f"Tomorrow ({msg['day']})", priority=3)
+    # v0.27: marked as sent only once it has reached a phone (a failed send is tried again 10 minutes later, until
+    # the evening's last check); it used to be marked first, so one failure meant no message that day
+    if svc.notifier and not household.delivered(svc, svc.notifier.push(text, title=f"Tomorrow ({msg['day']})", priority=3)):
+        return ""
+    svc.store.set_state(key, "1")
     if c["speak"] and not household.in_quiet_hours(svc.settings, now):
         try:
             voice.speak(svc, f"For tomorrow. {text}")

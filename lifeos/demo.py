@@ -78,8 +78,11 @@ class DemoGoogle:
         return {}
 
     def events(self, days=1, start=None, calendar_id=None):
-        today = date.today().isoformat()
-        end = (date.today() + timedelta(days=days)).isoformat()
+        # v0.27: the UK date (as the real calendar's midnight-to-midnight UK days), and from `start` when given
+        from zoneinfo import ZoneInfo
+        first = start.date() if start is not None else datetime.now(ZoneInfo("Europe/London")).date()
+        today = first.isoformat()
+        end = (first + timedelta(days=days)).isoformat()
         return [e for e in self._events if today <= e["start"][:10] < end]
 
     def add_event(self, summary, start, end, description="", location="", calendar_id=None):

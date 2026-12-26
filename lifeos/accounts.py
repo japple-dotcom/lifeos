@@ -136,6 +136,15 @@ class _Serialised:
             self._cache.clear()
 
 
+def _worth_retrying(e: Exception) -> bool:
+    """A network or server problem (try again later), not a revoked or expired sign-in (needs reconnecting)."""
+    text = f"{type(e).__name__} {e}".lower()
+    if "invalid_grant" in text or "unauthorized" in text or "invalid_client" in text:
+        return False
+    return any(w in text for w in ("transport", "timeout", "timed out", "connection", "temporar", "unavailable",
+                                   "503", "502", "500", "name resolution", "network"))
+
+
 class GoogleAccounts:
     def __init__(self, settings, factory: Callable | None = None, people: dict | None = None):
         """people lets tests inject ready-made clients: {'me': FakeGoogle(), 'wife': FakeGoogle()}."""
@@ -169,7 +178,9 @@ class GoogleAccounts:
         return _Serialised(Google(token_file, "primary"))
 
     def reload(self) -> None:
-        self.people = {}
+        # v0.27: the new set is built first, then swapped in (requests meanwhile used to see nobody connected); an
+        # account that can't load because Google couldn't be reached is tried again when it's next needed
+        people, retry = {}, {}
         legacy = Path(self.settings.google_token_file)
         for person in self.person_ids:
             path = self.token_path(person)
@@ -177,9 +188,28 @@ class GoogleAccounts:
                 path = legacy  # token made by scripts/google_auth.py before multi-account support
             if path.exists():
                 try:
-                    self.people[person] = self._make(str(path))
+                    people[person] = self._make(str(path))
                 except Exception as e:  # a revoked or broken token should not stop the service
                     log.warning("Google account for %s could not load: %s", person, e)
+                    if _worth_retrying(e):
+                        retry[person] = (str(path), time.monotonic())
+        self.people = people
+        self._retry = retry
+
+    def _try_again(self, person: str) -> None:
+        """An account that failed to load because Google was unreachable: tried again, at most every 5 minutes."""
+        waiting = getattr(self, "_retry", {}).get(person)
+        if not waiting or time.monotonic() - waiting[1] < 300:
+            return
+        try:
+            self.people[person] = self._make(waiting[0])
+            self._retry.pop(person, None)
+            log.info("Google account for %s loaded on a second try", person)
+        except Exception as e:
+            log.warning("Google account for %s still couldn't load: %s", person, e)
+            self._retry[person] = (waiting[0], time.monotonic()) if _worth_retrying(e) else None
+            if self._retry[person] is None:
+                self._retry.pop(person, None)
 
     def forget_cached(self) -> None:
         """Drop remembered Google reads (the app's Refresh button)."""
@@ -194,6 +224,8 @@ class GoogleAccounts:
     # ---------- access ----------
     def get(self, person: str | None = None):
         person = person or self.owner
+        if person not in self.people:
+            self._try_again(person)
         if person not in self.people:
             raise RuntimeError(f"{self.display_name(person)}'s Google account is not connected yet. "
                                "Connect it in the app under Settings.")

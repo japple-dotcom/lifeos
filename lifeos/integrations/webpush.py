@@ -72,6 +72,9 @@ class WebPusher:
             return 201
         except WebPushException as e:
             return getattr(e.response, "status_code", 500) if e.response is not None else 500
+        except Exception as e:  # v0.27: a dropped connection or timeout to one phone; the others still get it
+            log.warning("web push to %s couldn't connect: %s", sub.get("person"), e)
+            return 599
 
     def push(self, message: str, title: str = "Life OS", priority: int = 3,
              actions: list[dict] | None = None, tags=None, person: str | None = None) -> int:
@@ -87,7 +90,11 @@ class WebPusher:
         payload = json.dumps(data)
         sent = 0
         for sub in self.store.subscriptions(person):
-            status = self._deliver(sub, payload)
+            try:
+                status = self._deliver(sub, payload)
+            except Exception as e:  # v0.27: never let one phone stop the rest
+                log.warning("web push to %s failed: %s", sub.get("person"), e)
+                status = 599
             if status in (404, 410):  # the phone unsubscribed or the app was removed
                 self.store.delete_subscription(sub["endpoint"])
             elif status < 300:
@@ -103,16 +110,19 @@ class FanOut:
     def __init__(self, *channels):
         self.channels = [c for c in channels if c is not None]
 
-    def push(self, message: str, title: str = "Life OS", priority: int = 3, actions=None, tags=None) -> None:
-        errors = []
+    def push(self, message: str, title: str = "Life OS", priority: int = 3, actions=None, tags=None) -> int:
+        """v0.27: returns how many phones (or channels) it reached, so a "sent" mark can wait until it really was."""
+        errors, reached = [], 0
         for c in self.channels:
             try:
-                c.push(message, title=title, priority=priority, actions=actions, tags=tags)
+                n = c.push(message, title=title, priority=priority, actions=actions, tags=tags)
+                reached += n if isinstance(n, int) else 1  # ntfy doesn't count phones: handed over counts as 1
             except Exception as e:  # one channel failing must not stop the others
                 errors.append(e)
                 log.warning("notification channel %s failed: %s", type(c).__name__, e)
         if errors and len(errors) == len(self.channels):
             raise errors[0]
+        return reached
 
     def __bool__(self) -> bool:
         return bool(self.channels)

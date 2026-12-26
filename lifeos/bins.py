@@ -212,12 +212,14 @@ def evening(svc, now: datetime | None = None) -> str:
     if svc.store.get_state(key, ""):
         return ""
     bins = tomorrow(svc, today)
-    svc.store.set_state(key, "1")
     if not bins:
+        svc.store.set_state(key, "1")
         return ""
     text = f"Bins tonight: {say_list(bins)}."
-    if svc.notifier:
-        svc.notifier.push(text, title="Bins", priority=3)
+    # v0.27: marked once it has reached a phone; a failed send is tried again on the next check
+    if svc.notifier and not household.delivered(svc, svc.notifier.push(text, title="Bins", priority=3)):
+        return ""
+    svc.store.set_state(key, "1")
     if c.get("speak") and not household.in_quiet_hours(svc.settings, now):
         try:
             voice.speak(svc, text)

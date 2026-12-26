@@ -14,12 +14,12 @@ UK = ZoneInfo("Europe/London")
 HANDLED_LABEL = "Life OS/Handled"
 DEFAULT_LIST = "@default"  # each person's main Google Tasks list ("My Tasks"); Gemini adds to-dos here
 
-# v0.27: each request gives up after HTTP_TIMEOUT seconds (the client's own default is 60, all while that person's
-# account lock is held); reads and other repeatable requests are retried on 5xx, 429 and dropped connections, with
-# the client's back-off (about 1 s, then 2 s). Adds, sends and deletes are never retried: a lost reply could
-# otherwise do them twice.
-HTTP_TIMEOUT = 30
-RETRIES = 2
+# v0.27: each request gives up after HTTP_TIMEOUT seconds (the client's own default is 60, all while that service's
+# lock is held); reads and other repeatable requests are tried once more on 5xx, 429 and dropped connections, after
+# the client's back-off (about a second). Adds, sends and deletes are never retried: a lost reply could otherwise do
+# them twice.
+HTTP_TIMEOUT = 20
+RETRIES = 1
 BATCH_SIZE = 50  # requests per batch (Google allows more; a household has a dozen lists)
 
 TASKS_SCOPE = "https://www.googleapis.com/auth/tasks"
@@ -324,16 +324,24 @@ class Google:
         # Days run midnight to midnight UK time (correct in both GMT and BST).
         start = start or datetime.now(UK).replace(hour=0, minute=0, second=0, microsecond=0)
         end = start + timedelta(days=days)
-        res = _again(self.cal_api.events().list(
-            calendarId=calendar_id or self.calendar_id, timeMin=start.isoformat(), timeMax=end.isoformat(),
-            singleEvents=True, orderBy="startTime", maxResults=100))
+        # v0.27: times come back in UK time whatever the calendar's own setting, and long windows are read to the
+        # end (only the first 100 events used to come back, so busy/free over weeks could miss things)
+        items, token = [], None
+        while True:
+            res = _again(self.cal_api.events().list(
+                calendarId=calendar_id or self.calendar_id, timeMin=start.isoformat(), timeMax=end.isoformat(),
+                singleEvents=True, orderBy="startTime", maxResults=250, timeZone="Europe/London", pageToken=token))
+            items += res.get("items", [])
+            token = res.get("nextPageToken")
+            if not token or len(items) >= 1000:
+                break
         return [
             {"id": e["id"], "uid": e.get("iCalUID", e["id"]),
              "summary": e.get("summary", ""), "location": e.get("location", ""),
              "start": e["start"].get("dateTime", e["start"].get("date")),
              "end": e["end"].get("dateTime", e["end"].get("date")),
              "description": (e.get("description") or "")[:500]}
-            for e in res.get("items", [])
+            for e in items
         ]
 
     def add_event(self, summary: str, start: str, end: str, description: str = "", location: str = "",
