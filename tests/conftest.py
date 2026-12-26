@@ -51,6 +51,25 @@ def _no_internet(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
 
 
+BACKGROUND_THREADS = ("solve", "sort-todo")  # what Life OS hands to a thread after answering (solver.py, todos.py)
+
+
+def settle(timeout: float = 10) -> None:
+    """Waits for the background work a test started (the solver, the later sort) to finish."""
+    import threading
+    for t in threading.enumerate():
+        if t.name in BACKGROUND_THREADS and t is not threading.current_thread():
+            t.join(timeout)
+
+
+@pytest.fixture(autouse=True)
+def _settle_background_work():
+    """v0.27: a test's background threads finish before the next test starts, so they can't use up the next test's
+    scripted AI answers or write into its data (a source of rare failures on a busy machine)."""
+    yield
+    settle()
+
+
 class FakeHA:
     def __init__(self):
         self.calls = []

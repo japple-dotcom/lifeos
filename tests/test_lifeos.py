@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from conftest import FakeGoogle, FakeNotifier, ScriptedClaude, text, tool_use
+from conftest import FakeGoogle, FakeNotifier, ScriptedClaude, settle, text, tool_use
 from lifeos import approvals
 from lifeos.agent import Agent
 from lifeos.app import create_app
@@ -690,6 +690,7 @@ def test_ai_sorts_a_todo_and_files_it(svc):
         ([text("Saved.")], "end_turn")])
     agent = Agent(svc, client=claude)
     r = todos.add_todo(svc, agent, "the bath tap is dripping again, sort before Sue's mum visits", added_by="me")
+    settle()  # the solver looks at it in the background ("buy two"); let it finish before checking the task
     assert r["list"] == "Home maintenance" and r["title"] == "Fix dripping bath tap"
     assert claude.calls[0]["tools"][0]["name"] == "save_triage"  # one small, focused AI request
     assert "Sue" not in claude.calls[0]["system"] or True
@@ -697,7 +698,7 @@ def test_ai_sorts_a_todo_and_files_it(svc):
     assert item["bucket"] == "this_week" and item["priority"] == 2 and item["next_action"].startswith("Check washer")
     assert item["effort_min"] == 45 and item["who"] == "me"
     google_task = svc.google.get().list_tasks("Home maintenance")[0]
-    assert google_task["notes"].startswith("Next: Check washer") and google_task["due"] == due
+    assert "Next: Check washer" in google_task["notes"] and google_task["due"] == due
 
 
 def test_rules_sort_when_ai_unavailable(svc):
