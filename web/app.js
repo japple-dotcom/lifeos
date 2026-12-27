@@ -1388,6 +1388,37 @@
   setupMic($("#todo-mic"), $("#todo-text"), $("#todo-form"));
   setupMic($("#add-mic"), $("#add-text"), $("#add-form"));
 
+  // v0.27.3 What should I do now? The to-dos that fit the time you have, where you are and the time of day
+  const nowChoice = { minutes: 0, place: "any" };
+  async function showNow() {
+    const body = $("#now-body");
+    body.replaceChildren(el("p", { class: "meta", text: "Looking…" }));
+    try {
+      const s = await api(`/api/now?minutes=${nowChoice.minutes}&place=${nowChoice.place}`);
+      const pick = (p) => el("li", { class: "now-pick" },
+        el("a", { href: `#tasks/${encodeURIComponent(p.id)}`, class: "now-title", text: p.title,
+          onclick: () => $("#now-dialog").close() }),
+        el("p", { class: "meta", text: p.why }),
+        p.not_now ? el("p", { class: "meta", text: `Not now: ${p.not_now}` }) : null);
+      body.replaceChildren(el("p", { text: s.lead }),
+        s.picks.length ? el("ol", { class: "now-list" }, ...s.picks.map(pick)) : null,
+        s.later.length ? el("p", { class: "meta", text: "Later, not now:" }) : null,
+        s.later.length ? el("ul", { class: "now-list" }, ...s.later.map(pick)) : null);
+    } catch (e) {
+      body.replaceChildren(el("p", { class: "notice", text: e.message }));
+    }
+  }
+  for (const [group, key, attr] of [["#now-time", "minutes", "min"], ["#now-place", "place", "place"]]) {
+    $(group).addEventListener("click", (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      $(group).querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      nowChoice[key] = key === "minutes" ? Number(b.dataset[attr]) : b.dataset[attr];
+      showNow();
+    });
+  }
+  $("#today-now").addEventListener("click", (ev) => { openDialog($("#now-dialog"), ev.currentTarget); showNow(); });
+
   // Plan my week: free slots for the jobs you'll do yourself, confirmed in one go
   $("#plan-week-btn").addEventListener("click", (ev) => {
     const d = $("#plan-dialog"), body = $("#plan-body"), confirmBtn = $("#plan-confirm");

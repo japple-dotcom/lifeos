@@ -1367,3 +1367,17 @@ def test_v0266_next_7_days_and_reload_on_coming_back(base_url, browser):
             if t["title"].startswith("Added while away"):
                 g.complete_task(DEFAULT_LIST, t["id"])
         ctx.close()
+
+
+def test_what_now_picks_jobs_for_the_time_and_place(base_url, browser):
+    """v0.27.3: Today > What now? lists the to-dos that fit; changing time or place asks again."""
+    url, svc = base_url
+    ctx, page = _phone(browser)
+    _sign_in(page, url, "Joe")
+    page.get_by_role("button", name="What now?").click()
+    page.get_by_role("heading", name="What should I do now?").wait_for()
+    page.locator("#now-body").get_by_text("You have").or_(page.locator("#now-body").get_by_text("Nothing on your list")).first.wait_for()
+    page.get_by_role("button", name="At the computer").click()
+    assert page.get_by_role("button", name="At the computer").get_attribute("aria-pressed") == "true"
+    page.locator("#now-body p").first.wait_for()
+    ctx.close()

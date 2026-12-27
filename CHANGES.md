@@ -1,5 +1,11 @@
 # What's new
 
+## 0.27.3
+**What should I do now?** Tap **What now?** on Today (or ask Life OS "what should I do now?"). It looks at how long
+you have before your next calendar event or work, where you are (at the computer, out and about, at home) and the
+time of day (calls in office hours, errands while shops are open, the garden in daylight), and picks the to-dos that
+fit, most urgent first, saying why. Change the time or place to ask again.
+
 ## 0.27.2
 **The evening message lists everything in tomorrow's diary**, in time order, with whose it is (it used to
 show only each person's first thing). Something in both your calendars is listed once.

@@ -158,6 +158,28 @@
     </form>
   </dialog>
 
+  <dialog id="now-dialog" class="sheet" aria-labelledby="now-title">
+    <div class="stack">
+      <h2 id="now-title">What should I do now?</h2>
+      <p class="hint">Picked from your to-dos for the time you have, where you are and the time of day.</p>
+      <div class="segmented" role="group" aria-label="How long have you got?" id="now-time">
+        <button type="button" data-min="0" aria-pressed="true">Until my next thing</button>
+        <button type="button" data-min="15" aria-pressed="false">15 min</button>
+        <button type="button" data-min="60" aria-pressed="false">1 hour</button>
+        <button type="button" data-min="120" aria-pressed="false">2 hours+</button>
+      </div>
+      <div class="segmented" role="group" aria-label="Where are you?" id="now-place">
+        <button type="button" data-place="any" aria-pressed="true">Anywhere</button>
+        <button type="button" data-place="computer" aria-pressed="false">At the computer</button>
+        <button type="button" data-place="out" aria-pressed="false">Out and about</button>
+        <button type="button" data-place="home" aria-pressed="false">At home</button>
+      </div>
+      <div id="now-body" role="status" aria-live="polite"></div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" data-close>Close</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="plan-dialog" class="sheet" aria-labelledby="plan-title">
     <div class="stack">
       <h2 id="plan-title">Plan my week</h2>
@@ -294,6 +316,7 @@
       <h1 id="today-title">Today</h1>
       <p class="lead" id="today-date"></p>
       <div class="chip-row today-quick" role="group" aria-label="Quick actions">
+        <button type="button" class="chip-btn" id="today-now">What now?</button>
         <a class="chip-btn" href="#ask">Ask</a>
         <button type="button" class="chip-btn" id="today-dump">Brain dump</button>
         <button type="button" class="chip-btn" id="today-letter">Snap a letter</button>

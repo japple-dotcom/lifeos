@@ -806,3 +806,9 @@ dialog.sheet.search-sheet::before { display: none; }
 .linkish, .contact-actions .linkish, .todo-more > summary, .shop-links a, .shop-links .linkish, .list-due > summary,
 .toast-btn { min-height: 3rem; }
 .linkish { display: inline-flex; align-items: center; }
+
+/* v0.27.3 What now? */
+#now-dialog .segmented { flex-wrap: wrap; }
+.now-list { margin: .25rem 0 0; padding-left: 1.25rem; display: grid; gap: .5rem; }
+.now-pick .now-title { display: inline-block; min-height: 48px; padding: .75rem 0; font-weight: 600; }
+.now-pick .meta { margin: 0; }

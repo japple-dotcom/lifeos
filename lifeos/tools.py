@@ -268,6 +268,14 @@ def h_add_todo(svc: Services, text: str = "", title: str = "", category: str = "
     return todos.add_todo(svc, svc.agent, text or title, added_by="assistant", judged=judged, notes=notes)
 
 
+def h_suggest_now(svc: Services, minutes: int = 0, place: str = "any", person: str = ""):
+    """v0.27.3: what to do now, by the rules in donow.py (time free before the next thing, where, time of day)."""
+    from . import donow
+    who = person or (svc.google.owner if svc.google else "")
+    s = donow.suggest(svc, who, minutes=int(minutes) or None, place=place or "any")
+    return {"answer": donow.as_text(s), **s}
+
+
 def h_list_todos(svc: Services, bucket: str = "", category: str = ""):
     from . import todos
     items = todos.list_todos(svc)
@@ -455,6 +463,11 @@ TOOLS: list[Tool] = [
                "next_action": S, "recurrence": S, "who": S, "project": S, "notes": S}), h_add_todo),
     Tool("list_todos", "Open household to-dos, sorted, with bucket (now/this_week/this_month/later/someday), category, "
          "priority, effort, next action, recurrence and project.", _obj({"bucket": S, "category": S}), h_list_todos),
+    Tool("suggest_now", "What should I do now? The to-dos that fit right now: how long until the person's next "
+         "calendar event or work (or the minutes they say), where they are (place: computer, out, home or any) and "
+         "the time of day (calls in office hours, errands while shops are open, garden in daylight). Use it whenever "
+         "someone asks what to do now, next, with an hour free, at the computer, while out, and so on; then help "
+         "them choose from its answer.", _obj({"minutes": I, "place": S, "person": S}), h_suggest_now),
     Tool("complete_todo", "Tick off a to-do (repeating ones come back with their next date).",
          _obj({"list_name": S, "task_id": S}, ["list_name", "task_id"]), h_complete_todo),
     Tool("start_project", "Start a household project (redecorate a room, sort the garage). It is broken into "

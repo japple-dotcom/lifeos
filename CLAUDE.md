@@ -69,6 +69,10 @@ lifeos/                 the service
   todos.py              Smart to-dos: AI triage (save_triage tool) with rule fallback, buckets, recurrence, projects, Inbox sweep
                         v0.27: warm_lists() reads every list Today/To-do need in one batch first; after_done adds the
                         next repeat BEFORE marking the old one done; a solution "working" for 10+ min shows as failed
+  donow.py              v0.27.3 What should I do now? (no AI): needs() = computer/out/home/call/garden from words and
+                        category; free minutes until the person's next busy time (scheduling.busy_times); calls 9-5
+                        weekdays, errands while shops are open, garden in daylight; suggest() -> picks + "not now".
+                        GET /api/now, tool suggest_now (read only), Today chip "What now?" (#now-dialog)
   solver.py             Self-solving to-dos: save_solution tool, Amazon basket links, questions saved to home details
   trades.py             Tradespeople/appointments: detect_trade, arrange_plan, send_request, check_requests (reply/chase/
                         visited), reminders, book (+ confirmation), open_loops (Today "Waiting on"), block_time

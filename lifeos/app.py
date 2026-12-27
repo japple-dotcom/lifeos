@@ -577,6 +577,14 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
         if not svc.google:
             raise HTTPException(503, "Connect a Google account first (Settings > Google accounts).")
 
+    @app.get("/api/now")
+    def api_now(minutes: int = 0, place: str = "any", person: str = Depends(current_person)):
+        """v0.27.3 "What should I do now?": the to-dos that fit the time, place and time of day (no AI)."""
+        need_google()
+        from . import donow
+        todos.warm_lists(svc, person)
+        return donow.suggest(svc, person, minutes=max(0, min(minutes, 600)) or None, place=place)
+
     @app.get("/api/todos")
     def api_todos(fresh: bool = False, person: str = Depends(current_person)):
         need_google()
