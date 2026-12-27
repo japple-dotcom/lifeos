@@ -46,8 +46,8 @@ move uses three fixed routes: `POST /_server/move/pull` (to the waiting server),
 `POST /_mac/move/done` (to the Mac's `/api/move/*`, with the one-off move code). Every other `/_server/` and `/_mac/`
 path is 404. A Mac that has moved answers `X-LifeOS-Moved`, which counts as "computer off". Runbook: `docs/server.md`.
 
-Deployed: both bindings, `MAC` and `SERVER` (since 8 Dec 2026, version `ccff38bd-8ae4-4c7b-9401-64a97d23ddff`, the
-v0.24 code). Redeploy with BOTH bindings: one without `SERVER` sends everything to the Mac, which is off duty, so every
+Deployed: both bindings, `MAC` and `SERVER`: version `51166ef1-eeaf-46c2-85bb-658ac8929c91` (v0.27 code, 27 Dec 2026);
+the one before it is `ccff38bd-8ae4-4c7b-9401-64a97d23ddff` (v0.24 code, both bindings). Redeploy with BOTH bindings: one without `SERVER` sends everything to the Mac, which is off duty, so every
 phone shows "offline". Before v0.24 the deployed version was `27d5d81b-ddf4-47a9-8663-0c8865f52af9`.
 
 Tests: `node --test cloudflare/test/*.test.mjs` (run in CI with the Python tests).

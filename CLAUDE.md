@@ -303,8 +303,9 @@ python packaging/make_update.py          # dist/lifeos-update-<version>.zip (not
 pyinstaller packaging/lifeos.spec --noconfirm   # the app download for THIS platform (needs requirements-app.txt)
 ruff check lifeos scripts                # lint (rules in pyproject.toml)
 ```
-Releasing: bump `__version__`, add a CHANGES.md section, push to main, wait for that run to pass, then start the
-Release workflow (`gh workflow run release.yml --ref main`, once): it tests, builds and publishes v<__version__>. A run
+Releasing (v0.27, automatic): bump `__version__`, add a CHANGES.md section, push to main. That push run tests, builds and
+publishes v<__version__> by itself; a push that doesn't change the version finds it already published and skips. Don't
+cancel a push run that should publish. Run workflow (`gh workflow run release.yml --ref main`) still works as a fallback. A run
 started from here can only publish if the repository secret RELEASE_TOKEN is set (GitHub answers 403 "Resource not
 accessible by integration" to github.token in runs started through the Claude app); otherwise Joe presses Run workflow.
 RELEASE_TOKEN is a fine-grained token ("Life OS releases") that expires: after Joe renews it, run
@@ -325,8 +326,8 @@ OS; routes `/_server/move/pull`, `/_mac/move/bundle|done` carry the move (docs/s
 front of requests while the server answers as Life OS (a fresh Worker copy tries it first; a failed answer sends GET/HEAD
 on to the Mac, a POST gets "offline", and the next request asks /health first); a background /health check (ctx.waitUntil,
 8 s) after 30 s without an answer; the this-computer lock tests `plainPath()` (decoded as uvicorn decodes). Always deploy
-with BOTH bindings (cloudflare/wrangler.jsonc lists them). Deployed version: ccff38bd-8ae4-4c7b-9401-64a97d23ddff (v0.24
-code, both bindings, 8 Dec 2026); the one before the move routes is 27d5d81b-ddf4-47a9-8663-0c8865f52af9.
+with BOTH bindings (cloudflare/wrangler.jsonc lists them). Deployed version: 51166ef1-eeaf-46c2-85bb-658ac8929c91 (v0.27
+code, both bindings, 27 Dec 2026); to undo, roll back to ccff38bd-8ae4-4c7b-9401-64a97d23ddff (v0.24 code, both bindings).
 Life OS must never run in two places: a moved Mac stays off duty until someone presses Use this computer again on it.
 Since 8 Dec 2026 Life OS runs on Google Cloud (free e2-micro `lifeos-server`, us-east1-c, project life-os-server; never put
 billing on the Gemini key's project gen-lang-client-0330644020: Gemini then needs prepaid credits)
