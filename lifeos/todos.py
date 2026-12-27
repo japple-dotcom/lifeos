@@ -566,14 +566,22 @@ def my_tasks(svc, person: str) -> list[dict]:
         return []
     today = today_local(svc.settings)
     out = []
-    for t in svc.google.get(person).list_tasks(DEFAULT_LIST):
-        if t.get("status") == "completed" or not t["title"].strip():
-            continue
+    tasks = [t for t in svc.google.get(person).list_tasks(DEFAULT_LIST)
+             if t.get("status") != "completed" and t["title"].strip()]
+    # v0.27: "Sort it for me" works on these too; their next steps are kept like any to-do's (never written into
+    # the person's own task notes)
+    sols = svc.store.solutions(svc.google.owner, [t["id"] for t in tasks])
+    stale = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat(timespec="seconds")
+    for sol in sols.values():
+        if sol.get("status") == "working" and (sol.get("updated_at") or "") < stale:
+            sol.update(status="error", error="That took too long. Ask again.")
+    for t in tasks:
         bucket, days = _bucket({"timescale": "later"}, t.get("due", ""), today)  # undated: older leftovers
         out.append({
             "id": t["id"], "list": DEFAULT_LIST, "title": t["title"], "due": t.get("due", ""), "days": days,
             "bucket": bucket, "category": MY_TASKS, "project": "", "project_id": None, "priority": 3, "effort_min": 30,
-            "next_action": "", "recurrence": "", "who": person, "quick": False, "solution": None, "request": None,
+            "next_action": "", "recurrence": "", "who": person, "quick": False, "solution": sols.get(t["id"]),
+            "request": None,
             "quotes": [], "added": "", "reminder": True, "notes": t.get("notes", ""),
         })
     return out

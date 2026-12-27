@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parent))
 from conftest import FakeHA  # noqa: E402
@@ -195,7 +196,7 @@ def test_no_kind_of_line_break_can_add_a_setting(tmp_path):
 
 
 def test_wrong_sign_ins_dont_block_the_key_and_wrong_keys_dont_block_sign_ins(svc):
-    from fastapi.testclient import TestClient
+
 
     household_svc(svc)
     anon = TestClient(client_for(svc).app)
@@ -209,7 +210,7 @@ def test_wrong_sign_ins_dont_block_the_key_and_wrong_keys_dont_block_sign_ins(sv
 
 
 def test_phone_sign_in_codes_need_a_signed_in_grown_up_not_the_key(svc):
-    from fastapi.testclient import TestClient
+
 
     household_svc(svc)
     anon = TestClient(client_for(svc).app)
@@ -253,3 +254,17 @@ def test_account_retries_count_from_when_the_try_started(svc, tmp_path, monkeypa
 
     g = acc.GoogleAccounts(svc.settings, factory=slow_failure)
     assert g._retry["me"][1] == 1000.0
+
+
+def test_my_tasks_items_can_be_sorted_like_any_to_do(svc):
+
+    from lifeos.integrations.google import DEFAULT_LIST
+
+    household_svc(svc)
+    t = svc.google.get().add_task(DEFAULT_LIST, "Sort Coinbase account")
+    c = client_for(svc)
+    r = c.post("/api/todos/solve", json={"list_name": DEFAULT_LIST, "task_id": t["id"]})
+    assert r.status_code == 200 and r.json()["status"] in ("ready", "error")
+    mine = next(x for x in c.get("/api/todos").json()["todos"] if x["id"] == t["id"])
+    assert mine["reminder"] and mine["solution"] and mine["solution"]["status"] == r.json()["status"]
+

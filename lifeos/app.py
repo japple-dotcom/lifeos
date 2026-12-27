@@ -765,6 +765,11 @@ def create_app(svc: Services | None = None, agent: Agent | None = None, run_sche
 
     def find_todo(list_name: str, task_id: str) -> dict:
         todo = next((t for t in todos.list_todos(svc) if t["id"] == task_id and t["list"] == list_name), None)
+        if not todo and list_name == "@default":  # v0.27: one of an adult's own My Tasks
+            for who in list(svc.google.people):
+                todo = next((t for t in todos.my_tasks(svc, who) if t["id"] == task_id), None)
+                if todo:
+                    break
         if not todo:
             raise HTTPException(404, "That to-do isn't open any more.")
         return todo

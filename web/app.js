@@ -732,6 +732,7 @@
       ? el("div", { class: "todo-panel", id: panelId, hidden: !open },
           t.notes ? el("div", { class: "next", text: t.notes }) : null,
           el("p", { class: "meta", text: "In your Google Tasks (My Tasks), where its reminder works. Tick it here or there." }),
+          solutionBlock(t, reload),  // v0.27: next steps for these too
           el("a", { class: "btn btn-tonal btn-small", href: "https://tasks.google.com/", target: "_blank", rel: "noopener", text: "Open Google Tasks" }))
       : el("div", { class: "todo-panel", id: panelId, hidden: !open },
           t.next_action ? el("div", { class: "next", text: `Next: ${t.next_action}` }) : null,

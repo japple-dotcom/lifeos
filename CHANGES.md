@@ -1,5 +1,10 @@
 # What's new
 
+## 0.27.1
+**"Sort it for me" on your own Google Tasks too.** Things in your My Tasks list (the ones marked Google Tasks)
+now have the same button as every other to-do: Life OS works out the next step, links and what to buy. It never
+changes your own task's notes.
+
 ## 0.27.0
 **Faster, steadier and safer: a check-up of the whole of Life OS.**
 - **Opens at once.** The phone shows your last Today and To-do straight away (marked "Updating…") while it fetches
