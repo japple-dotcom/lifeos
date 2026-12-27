@@ -99,20 +99,29 @@ def build(svc, today: date | None = None) -> dict:
             return ""
         ahead = max(2, (tom - _today(svc)).days + 1)
         events = [e for e in svc.google.events_all(days=ahead) if str(e.get("start", ""))[:10] == tom.isoformat()]
+        # v0.27.2: everything in tomorrow's diary, in time order (it used to be each person's first thing only).
+        # The same event in two calendars (shared with both adults) is said once, with both names.
         timed = sorted((e for e in events if len(str(e.get("start", ""))) > 10), key=lambda e: e["start"])
-        out, said = [], set()
+        merged: dict = {}
         for e in timed:
-            for who in e.get("who") or ["Family"]:
-                if who in said:
-                    continue
-                said.add(who)
-                t = datetime.fromisoformat(str(e["start"])[:19])
-                when = t.strftime("%I:%M%p").lstrip("0").replace(":00", "").lower()
-                out.append(f"{who}: {e.get('summary', 'something')} at {when}")
-        allday = [e.get("summary", "") for e in events if len(str(e.get("start", ""))) == 10]
+            k = (str(e["start"])[:16], (e.get("summary") or "").strip().lower())
+            m = merged.setdefault(k, {"start": e["start"], "summary": e.get("summary") or "something", "who": []})
+            for who in e.get("who") or []:
+                if who not in m["who"]:
+                    m["who"].append(who)
+        out = []
+        for m in list(merged.values())[:12]:
+            t = datetime.fromisoformat(str(m["start"])[:19])
+            when = t.strftime("%I:%M%p").lstrip("0").replace(":00", "").lower()
+            who = f" ({' and '.join(m['who'])})" if m["who"] else ""
+            out.append(f"{when} {m['summary']}{who}")
+        if len(merged) > 12:
+            out.append(f"and {len(merged) - 12} more")
+        allday = list(dict.fromkeys(a for a in (e.get("summary", "") for e in events
+                                                 if len(str(e.get("start", ""))) == 10) if a))
         if allday:
-            out.append("All day: " + ", ".join(a for a in allday[:3] if a))
-        return ("First things: " + "; ".join(out) + ".") if out else ""
+            out.append("all day: " + ", ".join(allday[:5]))
+        return ("Diary: " + "; ".join(out) + ".") if out else ""
 
     def weather_text():
         days = garden.forecast(svc)

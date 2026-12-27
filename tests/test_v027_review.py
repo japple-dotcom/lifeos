@@ -268,3 +268,22 @@ def test_my_tasks_items_can_be_sorted_like_any_to_do(svc):
     mine = next(x for x in c.get("/api/todos").json()["todos"] if x["id"] == t["id"])
     assert mine["reminder"] and mine["solution"] and mine["solution"]["status"] == r.json()["status"]
 
+
+
+def test_tomorrows_message_lists_everything_in_the_diary(svc, monkeypatch):
+    from datetime import date, timedelta
+
+    from lifeos import tomorrow
+
+    tom = (date.today() + timedelta(days=1)).isoformat()
+    events = [
+        {"start": f"{tom}T11:30:00", "summary": "Pizza Express Mike and Dave", "who": ["Joe"]},
+        {"start": f"{tom}T09:00:00", "summary": "Dentist", "who": ["Sue"]},
+        {"start": f"{tom}T15:00:00", "summary": "Gym", "who": ["Joe"]},
+        {"start": f"{tom}T15:00:00", "summary": "Gym", "who": ["Sue"]},  # the same event in both calendars
+        {"start": tom, "summary": "Bank holiday", "who": []},
+    ]
+    monkeypatch.setattr(svc.google, "events_all", lambda days=2, **k: events, raising=False)
+    text = tomorrow.build(svc, date.today())["text"]
+    assert "9am Dentist (Sue); 11:30am Pizza Express Mike and Dave (Joe); 3pm Gym (Joe and Sue)" in text
+    assert "all day: Bank holiday" in text

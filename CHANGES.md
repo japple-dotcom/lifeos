@@ -1,5 +1,9 @@
 # What's new
 
+## 0.27.2
+**The evening message lists everything in tomorrow's diary**, in time order, with whose it is (it used to
+show only each person's first thing). Something in both your calendars is listed once.
+
 ## 0.27.1
 **"Sort it for me" on your own Google Tasks too.** Things in your My Tasks list (the ones marked Google Tasks)
 now have the same button as every other to-do: Life OS works out the next step, links and what to buy. It never
