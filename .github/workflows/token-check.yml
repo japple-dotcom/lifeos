@@ -33,5 +33,5 @@ jobs:
           rm -f headers.txt
           gh release create "$NAME" --repo "$REPO" --draft --title "$NAME" \
             --notes "Release token check, deleted straight away." > /dev/null
-          gh release delete "$NAME" --repo "$REPO" --yes --cleanup-tag
+          gh release delete "$NAME" --repo "$REPO" --yes  # a draft has no tag to clean up
           echo "::notice::RELEASE_TOKEN works and can publish releases. It expires: ${expires:-never}."
