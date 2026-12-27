@@ -84,7 +84,8 @@ def test_reads_are_retried_but_adds_are_not():
             ({"status": "503"}, json.dumps({"error": {"code": 503, "message": "busy"}})),
         ])
         g2 = G.Google("", services={"tasks": api2, "calendar": None})
-        with pytest.raises(Exception):
+        from googleapiclient.errors import HttpError
+        with pytest.raises(HttpError):
             g2.add_task("Shopping", "Bread")
         assert len(http2.request_sequence) == 3  # the add was not sent twice
     finally:
