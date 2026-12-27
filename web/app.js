@@ -84,7 +84,9 @@
   // someone signs in or out, so the next visit loads again
   const loadedAt = { home: 0, settings: 0 };
   const forgetLoaded = () => { loadedAt.home = 0; loadedAt.settings = 0; };
-  const hhmm = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const hhmm = (t) => new Date(t).toDateString() === new Date().toDateString()
+    ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+    : new Date(t).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const offlineCopy = {
     save(path, data) {
       try {

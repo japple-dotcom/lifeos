@@ -14,9 +14,9 @@ log = logging.getLogger("lifeos.manual")
 LIST = "Home manual"
 SECTIONS = ["Water", "Electrics", "Heating", "Gas", "Internet", "Bins", "Appliances", "Safety", "Outside", "Other"]
 PRIVATE_WORDS = re.compile(  # v0.27: also the words a router label, an alarm panel or a gate uses
-    r"password|passcode|passphrase|\bpin\b\s*(code|number|no\.?|is)?\s*[:=-]?\s*\d{3,}|\bpin (code|number)\b|"
+    r"password|passcode|passphrase|\bpin\b(\s*(code|number|no\.?|is))?\W{0,3}\d{3,}|\bpin (code|number)\b|"
     r"alarm code|alarm pin|disarm|code is|key ?safe|key ?box|lock ?box|"
-    r"combination|wi-?fi|wireless key|network key|security key|\bwpa|\bpsk\b|\bssid\b|"
+    r"combination(?!\s*boiler)|wi-?fi|wireless key|network key|security key|\bwpa|\bpsk\b|\bssid\b|"
     r"\b(gate|door|garage|entry|access|shed|lock|safe|alarm|keypad|padlock)\s+code\b|\bcode\s*[:=]?\s*\d{3,}",
     re.I)
 STARTERS = [("Water", "Stopcock"), ("Electrics", "Fuse box"), ("Heating", "Boiler"), ("Gas", "Gas meter"),
@@ -64,8 +64,8 @@ def tidy_private(svc) -> int:
             continue
         rec = {k: v for k, v in r.items() if k not in ("id", "at")}
         rec.update(private=True)
-        _unmirror(svc, rec)
-        rec["gtask_id"] = ""
+        if _unmirror(svc, rec):
+            rec["gtask_id"] = ""  # else kept, so the next run tries again (a blip mustn't leave it in Google)
         svc.store.put("manual", r["id"], rec)
         changed += 1
     return changed
@@ -102,12 +102,18 @@ def _mirror(svc, rec: dict) -> dict:
         return rec
 
 
-def _unmirror(svc, rec: dict) -> None:
-    if svc.google and rec.get("gtask_id"):
-        try:
-            svc.google.get().delete_task(LIST, rec["gtask_id"])
-        except Exception:
-            pass
+def _unmirror(svc, rec: dict) -> bool:
+    """Takes an entry's copy off Google Tasks. True when it's gone (or was never there)."""
+    if not rec.get("gtask_id"):
+        return True
+    if not svc.google:
+        return False
+    try:
+        svc.google.get().delete_task(LIST, rec["gtask_id"])
+        return True
+    except Exception as e:
+        status = getattr(getattr(e, "resp", None), "status", None)
+        return status in (404, 410)  # already gone
 
 
 def search(svc, query: str) -> list[dict]:

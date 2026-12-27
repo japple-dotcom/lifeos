@@ -125,7 +125,7 @@ export default {
     }
     // ---- everything else: the server once it's running, otherwise the Mac ----
     if (await serverReady(env)) {
-      if (serverState.ready === true && Date.now() - serverState.at > RECHECK_AFTER_MS && ctx?.waitUntil) {
+      if (serverState.ready !== false && Date.now() - serverState.at > RECHECK_AFTER_MS && ctx?.waitUntil) {
         ctx.waitUntil(recheckServer(env));
       }
       const res = await tryComputer(env.SERVER, request, url);

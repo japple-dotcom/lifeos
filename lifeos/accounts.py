@@ -195,12 +195,13 @@ class GoogleAccounts:
             if not path.exists() and person == self.person_ids[0] and legacy.exists():
                 path = legacy  # token made by scripts/google_auth.py before multi-account support
             if path.exists():
+                started = time.monotonic()  # the wait before the next try counts from here, not from the failure
                 try:
                     people[person] = self._make(str(path))
                 except Exception as e:  # a revoked or broken token should not stop the service
                     log.warning("Google account for %s could not load: %s", person, e)
                     if _worth_retrying(e):
-                        retry[person] = (str(path), time.monotonic())
+                        retry[person] = (str(path), started)
         self.people = people
         self._retry = retry
 
@@ -218,7 +219,7 @@ class GoogleAccounts:
     def _try_again(self, person: str) -> None:
         """An account that failed to load because Google was unreachable: tried again, at most every 5 minutes."""
         waiting = self._retry.get(person)
-        if not waiting or time.monotonic() - waiting[1] < 300:
+        if not waiting or time.monotonic() - waiting[1] < 280:  # the job runs every 300 s: a little slack
             return
         if not self._retry_lock.acquire(blocking=False):
             return  # already being tried
@@ -228,13 +229,14 @@ class GoogleAccounts:
             self._retry_lock.release()
 
     def _load_again(self, person: str, waiting: tuple) -> None:
+        started = time.monotonic()
         try:
             self.people[person] = self._make(waiting[0])
             self._retry.pop(person, None)
             log.info("Google account for %s loaded on a second try", person)
         except Exception as e:
             log.warning("Google account for %s still couldn't load: %s", person, e)
-            self._retry[person] = (waiting[0], time.monotonic()) if _worth_retrying(e) else None
+            self._retry[person] = (waiting[0], started) if _worth_retrying(e) else None
             if self._retry[person] is None:
                 self._retry.pop(person, None)
 

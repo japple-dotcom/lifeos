@@ -214,4 +214,8 @@ test("a stuck server is noticed in the background, and the requests after it are
   const next = await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER }, ctx);
   assert.equal(next.status, 503);
   assert.equal(later.length, 1); // no second check while it's known to be down
+  // a fresh copy of the front door checks too
+  resetServerState({ ready: null, at: 0 });
+  await worker.fetch(new Request(`${ORIGIN}/api/me`), { MAC, SERVER }, ctx);
+  assert.equal(later.length, 2);
 });

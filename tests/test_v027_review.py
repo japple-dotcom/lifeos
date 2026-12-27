@@ -215,3 +215,41 @@ def test_phone_sign_in_codes_need_a_signed_in_grown_up_not_the_key(svc):
     anon = TestClient(client_for(svc).app)
     r = anon.post("/api/phones/sign-in-code", json={"person": "me"}, headers={"X-LifeOS-Key": "test-key"})
     assert r.status_code == 401
+
+
+def test_a_private_entry_whose_google_copy_couldnt_be_removed_is_tried_again(svc, monkeypatch):
+    svc.store.put("manual", "old2", {"title": "Wi-Fi", "details": "BT-77 / hunter2", "section": "Internet",
+                                     "private": False, "gtask_id": "t7"})
+    tries = []
+
+    def flaky(lst, tid):
+        tries.append(tid)
+        if len(tries) == 1:
+            raise RuntimeError("Google blip")
+    monkeypatch.setattr(svc.google.me, "delete_task", flaky, raising=False)
+    manual.tidy_private(svc)
+    assert svc.store.get("manual", "old2")["gtask_id"] == "t7"  # still known, so tried again
+    manual.tidy_private(svc)
+    assert tries == ["t7", "t7"] and svc.store.get("manual", "old2")["gtask_id"] == ""
+
+
+def test_pin_spellings():
+    for text, private in [("Alarm: PIN #4821", True), ("PIN – 4821", True), ("PIN code: 0451", True),
+                          ("combination boiler in the loft", False), ("Padlock combination 1234", True)]:
+        assert manual.looks_private(text) is private, text
+
+
+def test_account_retries_count_from_when_the_try_started(svc, tmp_path, monkeypatch):
+    from lifeos import accounts as acc
+
+    svc.settings.google_token_file = str(tmp_path / "google_token.json")
+    (tmp_path / "google_token_me.json").write_text("{}")
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(acc.time, "monotonic", lambda: clock["now"])
+
+    def slow_failure(token_file):
+        clock["now"] += 120  # google-auth taking two minutes to give up
+        raise RuntimeError("network is unreachable")
+
+    g = acc.GoogleAccounts(svc.settings, factory=slow_failure)
+    assert g._retry["me"][1] == 1000.0

@@ -184,7 +184,7 @@ def answer(svc, command: str, now: datetime | None = None) -> str:
         if not hits:
             return f"The home manual doesn't say where the {want} is yet."
         m = hits[0]
-        return "That's private, so check the app." if m.get("private") else f"{m['title']}: {m['details']}"
+        return "That's private, so check the app." if manual.is_private(m) else f"{m['title']}: {m['details']}"
     raise ValueError(f"Unknown voice command: {command}")
 
 
@@ -369,7 +369,8 @@ def quick_answer(svc, text: str) -> str:
         word = m.group(1).strip().rstrip("?")
         hits = [x for x in manual.entries(svc) if word in x["title"].lower() or x["title"].lower() in word]
         if hits:
-            return "That's private, so check the app." if hits[0].get("private") else f"{hits[0]['title']}: {hits[0]['details']}"
+            return ("That's private, so check the app." if manual.is_private(hits[0])
+                    else f"{hits[0]['title']}: {hits[0]['details']}")
     return ""
 
 

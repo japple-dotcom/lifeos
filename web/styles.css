@@ -796,7 +796,7 @@ dialog.sheet.search-sheet::before { display: none; }
 .bins-note, #radio-today { border-radius: var(--radius); }
 
 /* v0.27: "Life OS has been updated" banner */
-.update-banner { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 25; display: flex; align-items: center;
+.update-banner { position: static; display: flex; align-items: center;
   justify-content: space-between; gap: .75rem; max-width: 38rem; margin: .5rem auto 0; padding: .5rem .75rem .5rem 1rem;
   border-radius: 1rem; background: var(--inverse); color: var(--on-inverse); box-shadow: 0 4px 16px rgba(0,0,0,.25); }
 @media (max-width: 40rem) { .update-banner { margin: .5rem 1rem 0; } }
