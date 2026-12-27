@@ -285,5 +285,5 @@ def test_tomorrows_message_lists_everything_in_the_diary(svc, monkeypatch):
     ]
     monkeypatch.setattr(svc.google, "events_all", lambda days=2, **k: events, raising=False)
     text = tomorrow.build(svc, date.today())["text"]
-    assert "9am Dentist (Sue); 11:30am Pizza Express Mike and Dave (Joe); 3pm Gym (Joe and Sue)" in text
+    assert "9am Sue: Dentist; 11:30am Joe: Pizza Express Mike and Dave; 3pm Joe and Sue: Gym" in text
     assert "all day: Bank holiday" in text

@@ -113,8 +113,8 @@ def build(svc, today: date | None = None) -> dict:
         for m in list(merged.values())[:12]:
             t = datetime.fromisoformat(str(m["start"])[:19])
             when = t.strftime("%I:%M%p").lstrip("0").replace(":00", "").lower()
-            who = f" ({' and '.join(m['who'])})" if m["who"] else ""
-            out.append(f"{when} {m['summary']}{who}")
+            who = f"{' and '.join(m['who'])}: " if m["who"] else ""
+            out.append(f"{when} {who}{m['summary']}")
         if len(merged) > 12:
             out.append(f"and {len(merged) - 12} more")
         allday = list(dict.fromkeys(a for a in (e.get("summary", "") for e in events

@@ -201,7 +201,7 @@ def test_tomorrow_message_puts_it_all_in_one(svc, monkeypatch):
     keys = [p["key"] for p in m["parts"]]
     assert keys == ["bins", "kit", "diary", "weather", "dinner"]
     assert "Put the recycling out tonight." in m["text"] and "School: Ava PE kit." in m["text"]
-    assert "Sue: Dentist (Leo) at 10:30am" in m["text"] and "coats, hats and gloves" in m["text"] and "umbrellas" in m["text"]
+    assert "10:30am Sue: Dentist (Leo)" in m["text"] and "coats, hats and gloves" in m["text"] and "umbrellas" in m["text"]
     tz = __import__("lifeos.voice", fromlist=["_tz"])._tz(svc)
     early = datetime.combine(sun, datetime.min.time(), tz).replace(hour=18)
     assert tomorrow.evening(svc, early) == ""
